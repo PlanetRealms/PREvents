@@ -46,7 +46,7 @@ public class RabbitListener<E extends RabbitEvent> {
      * @param gson          The Gson instance for deserializing JSON messages back into event objects.
      * @param localEventBus The local event bus to which reconstructed events will be posted.
      * @param instanceId    The unique identifier for this RabbitMQ event bus instance, used to
-     *                     prevent processing events that originated from this same instance.
+     *                      prevent processing events that originated from this same instance.
      */
     public RabbitListener(
             final @NotNull Channel channel,
@@ -93,6 +93,17 @@ public class RabbitListener<E extends RabbitEvent> {
                         return;
                     }
                 }
+
+                // Check if this message is targeted at a specific server
+                if (delivery.getProperties().getHeaders().containsKey("x-target-instance")) {
+                    String targetInstance = delivery.getProperties().getHeaders().get("x-target-instance").toString();
+                    if (!this.instanceId.equals(targetInstance)) {
+                        // Message is targeted at a different server, acknowledge but don't process
+                        this.channel.basicAck(deliveryTag, false);
+                        return;
+                    }
+                }
+
                 // Get the 'x-event-type' header to determine the event class.
                 final String eventTypeHeader = delivery.getProperties().getHeaders().get("x-event-type").toString();
                 if (eventTypeHeader == null || eventTypeHeader.isEmpty()) {

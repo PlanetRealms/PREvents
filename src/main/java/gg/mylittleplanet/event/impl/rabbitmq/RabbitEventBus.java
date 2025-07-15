@@ -79,6 +79,41 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     }
 
     /**
+     * Posts an event to a specific target server.
+     *
+     * @param event The event to publish
+     * @param targetInstance The instance ID of the target server to which the event should be sent
+     * @param order Optional ordering parameter
+     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     */
+    public void postToServer(final @NotNull E event, final @NotNull String targetInstance, final @NotNull OptionalInt order) {
+        final Class<?> eventClass = event.getClass();
+
+        final String routingKey = this.resolveRoutingKey(eventClass);
+        final String json = this.gson.toJson(event, eventClass);
+
+        Map<String, Object> headers = new HashMap<>();
+        headers.put("x-event-type", eventClass.getName());
+        headers.put("x-source-instance", this.instanceId);
+        headers.put("x-target-instance", targetInstance);
+
+        try {
+            this.channel.basicPublish(
+                    exchangeName,
+                    routingKey,
+                    new AMQP.BasicProperties()
+                            .builder()
+                            .contentType("application/json")
+                            .headers(headers)
+                            .build(),
+                    json.getBytes(StandardCharsets.UTF_8)
+            );
+        } catch (final IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
      * Posts an event to the RabbitMQ exchange.
      * <p>
      * The event is serialized to JSON and published with appropriate headers including:

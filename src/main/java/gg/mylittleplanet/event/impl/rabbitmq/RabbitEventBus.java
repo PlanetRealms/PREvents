@@ -3,6 +3,7 @@ package gg.mylittleplanet.event.impl.rabbitmq;
 import com.google.gson.Gson;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
+import gg.mylittleplanet.event.Event;
 import gg.mylittleplanet.event.bus.EventBus;
 import gg.mylittleplanet.event.impl.rabbitmq.annotation.RoutingKey;
 import lombok.Getter;
@@ -40,7 +41,7 @@ import java.util.OptionalInt;
  *
  * @param <E> The type of event that this bus handles and all of its subtypes
  */
-public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
+public class RabbitEventBus<E extends Event> implements EventBus<E> {
     private final String exchangeName;
     private final Gson gson;
     private final Channel channel;
@@ -131,11 +132,11 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * @return The resolved routing key string
      */
     private String resolveRoutingKey(final @NotNull Class<?> eventClass) {
-        // Find the base class in the hierarchy that extends RabbitEvent
+        // Find the base class in the hierarchy that extends the base event class
         Class<?> baseClass = eventClass;
         Class<?> currentClass = eventClass;
 
-        // First, find the lowest class in the hierarchy (closest to RabbitEvent)
+        // First, find the lowest class in the hierarchy (closest to the base event class)
         while (currentClass != baseEventClass && currentClass != null && currentClass != Object.class) {
             baseClass = currentClass;
             currentClass = currentClass.getSuperclass();

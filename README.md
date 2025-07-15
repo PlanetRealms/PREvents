@@ -90,7 +90,7 @@ implementation 'com.google.code.gson:gson:2.13.1'
 
     ```java
     @RoutingKey("my.custom.event")
-    public class MyRabbitEvent implements Event {
+    public class MyRabbitEvent implements RabbitEvent {
         // Your event data
     }
     ```

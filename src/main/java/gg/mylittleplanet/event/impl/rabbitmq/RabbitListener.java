@@ -3,7 +3,6 @@ package gg.mylittleplanet.event.impl.rabbitmq;
 import com.google.gson.Gson;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
-import gg.mylittleplanet.event.Event;
 import gg.mylittleplanet.event.bus.EventBus;
 import org.jetbrains.annotations.NotNull;
 
@@ -26,7 +25,7 @@ import java.util.OptionalInt;
  *
  * @param <E> The type of event that this listener handles and all of its subtypes
  */
-public class RabbitListener<E extends Event> {
+public class RabbitListener<E extends RabbitEvent> {
     private final Channel channel;
     private final Gson gson;
     private final EventBus<E> localEventBus;

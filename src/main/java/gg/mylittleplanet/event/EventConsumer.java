@@ -38,5 +38,5 @@ public interface EventConsumer<E> {
      * @param event the event
      * @throws Throwable if an exception is thrown
      */
-    void on(final @NotNull E event) throws Throwable;
+    void onEvent(final @NotNull E event) throws Throwable;
 }

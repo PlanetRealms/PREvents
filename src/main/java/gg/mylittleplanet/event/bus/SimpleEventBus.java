@@ -64,7 +64,7 @@ public class SimpleEventBus<E> implements EventBus<E> {
         for (final EventSubscription<? super E> subscription : subscriptions) {
             if (this.accepts(subscription, event, order)) {
                 try {
-                    subscription.subscriber().on(event);
+                    subscription.subscriber().onEvent(event);
                 } catch (final Throwable t) {
                     this.exceptions.eventExceptionCaught(this, subscription, event, t);
                 }

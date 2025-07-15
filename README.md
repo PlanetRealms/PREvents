@@ -84,7 +84,8 @@ implementation 'com.google.code.gson:gson:2.13.1'
 
 ### RabbitMQ Integration
 1.  **Define a RabbitMQ Event**
-    Create an event that implements the `RabbitEvent` interface. You can add a `@RoutingKey` annotation.
+    Create an event that implements the `RabbitEvent` interface. You can add a `@RoutingKey` annotation for custom routing keys, or let the system use the class name as the default routing key.
+    It's preferred you let the system generate the routing key automatically to support listening to subtypes of the event.
 
     ```java
     @RoutingKey("my.custom.event")

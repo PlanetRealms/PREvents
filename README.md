@@ -21,9 +21,10 @@ This project provides a robust and flexible event-driven framework for Java appl
 ### RabbitMQ Integration
 *   **Distributed Events:** The `RabbitEventBus` allows you to publish events to a RabbitMQ exchange, distributing them across multiple services or applications.
 *   **JSON Serialization:** Events are automatically serialized to JSON using Gson before being published.
-*   **Message Consumption:** The `RabbitMQListener` listens to a queue, deserializes JSON messages back into event objects, and posts them to a local `EventBus`.
-*   **Flexible Routing:** Use the `@RoutingKey` annotation on your event classes to specify a routing key, or let the system generate one automatically from the event's class name.
-*   **RabbitMQ Configuration:** Easily configure RabbitMQ exchanges, queues, and message properties using `RabbitEventConfig`.
+*   **Smart Routing:** The system determines routing keys based on the event class hierarchy, using the most specific (lowest) class for precise routing control.
+*   **Loop Prevention:** Each event bus instance has a unique identifier that prevents processing events sent by the same instance, avoiding feedback loops in distributed systems.
+*   **Message Consumption:** The `RabbitListener` listens to a queue, deserializes JSON messages back into event objects, and posts them to a local `EventBus`.
+*   **Flexible Routing:** Use the `@RoutingKey` annotation on your event classes to specify a custom routing key, or let the system generate one automatically from the event's class name (e.g., "UserCreatedEvent" becomes "user.created.event").
 
 ## Dependencies & Installation
 Before using the library, please take note of its dependencies.
@@ -95,25 +96,38 @@ implementation 'com.google.code.gson:gson:2.13.1'
     ```
 
 2.  **Configure and Create a `RabbitEventBus`**
-    Set up the `RabbitEventBus` with a Gson instance and a RabbitMQ channel.
+    Set up the `RabbitEventBus` with a Gson instance, RabbitMQ channel, and unique instance ID.
 
     ```java
+    String exchangeName = "events";
     Gson gson = new Gson(); // You provide this instance
     Channel channel = ... // Your RabbitMQ channel
-    RabbitEventBus<RabbitEvent> rabbitEventBus = new RabbitEventBus<>(gson, channel);
+    String instanceId = "server-1"; // Unique identifier for this server/instance
+    RabbitEventBus<RabbitEvent> rabbitEventBus = new RabbitEventBus<>(
+        exchangeName,
+        gson, 
+        channel,
+        instanceId,
+        RabbitEvent.class
+    );
     ```
 
 3. **Publish an Event**
-    Post the event. It will be sent to RabbitMQ.
+   Post the event. It will be sent to RabbitMQ with appropriate headers.
     ```java
-    rabbitEventBus.post(new MyRabbitEvent());
+    rabbitEventBus.post(new MyRabbitEvent(), OptionalInt.empty());
     ```
 
 4. **Set up the Listener**
-    On a receiving application, set up the `RabbitMQListener` to consume messages and post them to a local `EventBus`.
+   On any application (including the sender), set up the `RabbitListener` to consume messages and post them to a local `EventBus`. The listener will automatically filter out events that originated from the same instance.
 
     ```java
     // Assumes a localEventBus is configured as shown in the core example
-    RabbitListener listener = new RabbitListener(channel, gson, localEventBus);
+    RabbitListener<Event> listener = new RabbitListener<>(
+        channel, 
+        gson, 
+        localEventBus,
+        instanceId  // Same instanceId used in the RabbitEventBus
+    );
     listener.startListening("my_queue"); // Start listening on your queue
     ```

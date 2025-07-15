@@ -14,20 +14,40 @@ import java.util.OptionalInt;
 /**
  * Listens to a specified RabbitMQ queue, deserializes messages back into event objects,
  * and posts them to a local {@link EventBus}.
+ * <p>
+ * This class complements the {@link RabbitEventBus} by providing the receiving end of the
+ * distributed event system. While the event bus publishes events to RabbitMQ, this listener
+ * consumes those messages, reconstructs the events, and dispatches them to a local event bus.
+ * <p>
+ * The listener implements an important safeguard against event loops by tracking the source
+ * instance ID. Messages that originated from this same instance (identified by matching
+ * the "x-source-instance" header) are acknowledged but not processed, preventing infinite
+ * feedback loops in distributed systems.
+ *
+ * @param <E> The type of event that this listener handles and all of its subtypes
  */
 public class RabbitListener<E extends Event> {
     private final Channel channel;
     private final Gson gson;
     private final EventBus<E> localEventBus;
-    private final String instanceId; // Unique identifier for the rabbitmq event bus instance in this local server
 
     /**
-     * Constructs a new RabbitMQListener.
+     * Unique identifier for this RabbitMQ event bus instance.
+     * <p>
+     * Used to detect and skip messages that were originally published by this same instance,
+     * preventing feedback loops in distributed event processing. This should match the
+     * instance ID used by the corresponding {@link RabbitEventBus}.
+     */
+    private final String instanceId;
+
+    /**
+     * Constructs a new RabbitListener.
      *
      * @param channel       The RabbitMQ channel to consume from.
-     * @param gson          The Gson instance for deserialization.
-     * @param localEventBus The local event bus to post consumed events to.
-     * @param instanceId   The unique identifier for this RabbitMQ event bus instance.
+     * @param gson          The Gson instance for deserializing JSON messages back into event objects.
+     * @param localEventBus The local event bus to which reconstructed events will be posted.
+     * @param instanceId    The unique identifier for this RabbitMQ event bus instance, used to
+     *                     prevent processing events that originated from this same instance.
      */
     public RabbitListener(
             final @NotNull Channel channel,
@@ -43,12 +63,25 @@ public class RabbitListener<E extends Event> {
 
     /**
      * Starts consuming messages from the specified queue and processing them.
+     * <p>
+     * This method sets up a consumer that:
+     * <ol>
+     *   <li>Checks if the message originated from this instance (via "x-source-instance" header)
+     *       and skips processing if it did to prevent event loops</li>
+     *   <li>Extracts the event type from the "x-event-type" header</li>
+     *   <li>Uses reflection to load the correct event class</li>
+     *   <li>Deserializes the JSON message body into an event object</li>
+     *   <li>Posts the reconstructed event to the local event bus</li>
+     * </ol>
+     * <p>
+     * Manual acknowledgment is used for reliable message processing. Messages are positively
+     * acknowledged when successfully processed, or negatively acknowledged (without re-queuing)
+     * when processing fails.
      *
      * @param queueName The name of the queue to listen to.
      * @throws IOException if an error is encountered starting the consumer.
      */
     public void startListening(final @NotNull String queueName) throws IOException {
-
         final DeliverCallback deliverCallback = (consumerTag, delivery) -> {
             final long deliveryTag = delivery.getEnvelope().getDeliveryTag();
             try {
@@ -95,4 +128,3 @@ public class RabbitListener<E extends Event> {
         });
     }
 }
-

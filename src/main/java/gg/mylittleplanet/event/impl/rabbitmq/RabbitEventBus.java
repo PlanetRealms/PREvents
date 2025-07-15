@@ -3,7 +3,6 @@ package gg.mylittleplanet.event.impl.rabbitmq;
 import com.google.gson.Gson;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
-import gg.mylittleplanet.event.EventConfig;
 import gg.mylittleplanet.event.bus.EventBus;
 import gg.mylittleplanet.event.impl.rabbitmq.annotation.RoutingKey;
 import lombok.Getter;
@@ -14,39 +13,90 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.OptionalInt;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
+ * An implementation of {@link EventBus} that uses RabbitMQ for event distribution.
+ * <p>
  * Similar to a normal {@link EventBus} however, when an event is sent with {@link RabbitEventBus},
  * rather than looping through the subscribers, the event data is converted to JSON using GSON and then published
- * as a message to RabbitMQ. From there the event can be received on multiple servers
- * (event buses)
+ * as a message to RabbitMQ. From there the event can be received on multiple servers (event buses).
+ * <p>
+ * Events are published to a specified RabbitMQ exchange which fans it out to all bound queues which then handle the events using routing keys.
+ * <ul>
+ *   <li>Explicitly defined using the {@link RoutingKey} annotation on the event class</li>
+ *   <li>Automatically generated from the event class name (e.g., "TestEvent" becomes "test.event")</li>
+ * </ul>
+ * <p>
+ * The routing key is determined by examining the event class hierarchy:
+ * <ol>
+ *   <li>The system identifies the most specific (lowest) class in the hierarchy that extends the base event type</li>
+ *   <li>It checks for a {@link RoutingKey} annotation on this class</li>
+ *   <li>If no annotation is found, it generates a routing key by converting the class name (camelCase to dot.notation)</li>
+ * </ol>
+ * <p>
+ * To prevent event loops and duplicate processing, each event bus instance has a unique identifier.
+ * When publishing events, this identifier is included in the message headers as "x-source-instance".
+ * Consumers can then check this header and skip processing events that originated from their own instance.
  *
- * @param <E> The type of event that this bus handles and all of it's subtypes
+ * @param <E> The type of event that this bus handles and all of its subtypes
  */
 public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     private final String exchangeName;
     private final Gson gson;
     private final Channel channel;
-    @Getter
-    private final @NotNull String instanceId; // Unique identifier for this event bus instance
 
+    /**
+     * Unique identifier for this event bus instance.
+     * This is included in message headers to track the source of events.
+     */
+    @Getter
+    private final @NotNull String instanceId;
+
+    /**
+     * The base event class type that this bus handles.
+     */
+    private final Class<E> baseEventClass;
+
+    /**
+     * Creates a new RabbitMQ-backed event bus.
+     *
+     * @param exchangeName The name of the RabbitMQ exchange to publish events to
+     * @param gson The Gson instance for serializing events to JSON
+     * @param channel The RabbitMQ channel to use for publishing messages
+     * @param instanceId A unique identifier for this event bus instance
+     * @param baseEventClass The class object representing the base event type this bus handles
+     */
     public RabbitEventBus(final @NotNull String exchangeName,
                           final @NotNull Gson gson,
                           final @NotNull Channel channel,
-                          final @NotNull String instanceId) {
+                          final @NotNull String instanceId,
+                          final @NotNull Class<E> baseEventClass) {
         this.exchangeName = exchangeName;
         this.gson = gson;
         this.channel = channel;
         this.instanceId = instanceId;
+        this.baseEventClass = baseEventClass;
     }
 
+    /**
+     * Posts an event to the RabbitMQ exchange.
+     * <p>
+     * The event is serialized to JSON and published with appropriate headers including:
+     * <ul>
+     *   <li>x-event-type: The fully qualified class name of the event</li>
+     *   <li>x-source-instance: The unique identifier of this event bus instance</li>
+     * </ul>
+     *
+     * @param event The event to publish
+     * @param order Optional ordering parameter (not used in RabbitMQ implementation but required by interface)
+     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     */
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
         final Class<?> eventClass = event.getClass();
 
         final String routingKey = this.resolveRoutingKey(eventClass);
-        final String json = this.gson.toJson(event);
+        final String json = this.gson.toJson(event, eventClass);
 
         Map<String, Object> headers = new HashMap<>();
         headers.put("x-event-type", eventClass.getName());
@@ -68,15 +118,37 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         }
     }
 
+    /**
+     * Determines the appropriate routing key for the given event class.
+     * <p>
+     * The routing key is determined by:
+     * <ol>
+     *   <li>Looking for a {@link RoutingKey} annotation on the most specific class in the hierarchy</li>
+     *   <li>If not found, generating a routing key from the class name (e.g., "TestEvent" becomes "test.event")</li>
+     * </ol>
+     *
+     * @param eventClass The event class to determine a routing key for
+     * @return The resolved routing key string
+     */
     private String resolveRoutingKey(final @NotNull Class<?> eventClass) {
-        // 1. Check for the @RoutingKey annotation first
-        if (eventClass.isAnnotationPresent(RoutingKey.class)) {
-            return eventClass.getAnnotation(RoutingKey.class).value();
+        // Find the base class in the hierarchy that extends RabbitEvent
+        Class<?> baseClass = eventClass;
+        Class<?> currentClass = eventClass;
+
+        // First, find the lowest class in the hierarchy (closest to RabbitEvent)
+        while (currentClass != baseEventClass && currentClass != null && currentClass != Object.class) {
+            baseClass = currentClass;
+            currentClass = currentClass.getSuperclass();
         }
 
-        // 2. If no annotation, generate from the class name as a fallback
-        // This converts "PlayerJoinEvent" to "player.join.event"
-        return eventClass.getSimpleName()
+        // Now check if the base class has the routing key annotation
+        if (baseClass.isAnnotationPresent(RoutingKey.class)) {
+            return baseClass.getAnnotation(RoutingKey.class).value();
+        }
+
+        // If no annotation found, generate from the base class name
+        // This converts "TestEvent" to "test.event"
+        return baseClass.getSimpleName()
                 .replaceAll("(?<=[a-z])(?=[A-Z])", ".")
                 .toLowerCase();
     }

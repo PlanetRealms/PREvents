@@ -126,6 +126,6 @@ implementation 'com.google.code.gson:gson:2.13.1'
 
     ```java
     // Assumes a localEventBus is configured as shown in the core example
-    RabbitMQListener listener = new RabbitMQListener(channel, gson, localEventBus);
+    RabbitListener listener = new RabbitListener(channel, gson, localEventBus);
     listener.startListening("my_queue"); // Start listening on your queue
     ```

@@ -16,7 +16,7 @@ import java.util.OptionalInt;
  * Listens to a specified RabbitMQ queue, deserializes messages back into event objects,
  * and posts them to a local {@link EventBus}.
  */
-public class RabbitMQListener {
+public class RabbitListener {
     private final Channel channel;
     private final Gson gson;
     private final EventBus<Event> localEventBus;
@@ -28,7 +28,7 @@ public class RabbitMQListener {
      * @param gson          The Gson instance for deserialization.
      * @param localEventBus The local event bus to post consumed events to.
      */
-    public RabbitMQListener(
+    public RabbitListener(
             final @NotNull Channel channel,
             final @NotNull Gson gson,
             final @NotNull EventBus<Event> localEventBus

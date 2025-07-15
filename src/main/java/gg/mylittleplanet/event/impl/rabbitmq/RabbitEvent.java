@@ -1,4 +1,4 @@
-﻿package gg.mylittleplanet.event.impl.rabbitmq;
+package gg.mylittleplanet.event.impl.rabbitmq;
 
 import gg.mylittleplanet.event.Event;
 

@@ -1,0 +1,31 @@
+plugins {
+    id("java")
+    id("io.freefair.lombok") version "8.4"
+    `maven-publish`
+    `java-library`
+}
+
+group = "me.wega"
+version = "0.0.2"
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    api("com.rabbitmq:amqp-client:5.25.0")
+    compileOnly("com.google.code.gson:gson:2.13.1")
+    implementation("org.jetbrains:annotations:26.0.2")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            from(components["java"])
+        }
+    }
+}

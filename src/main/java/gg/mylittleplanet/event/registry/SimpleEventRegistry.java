@@ -68,15 +68,6 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
         return this.type;
     }
 
-    /**
-     * @return a list of all event types that have been registered in this registry.
-     */
-    public @NotNull List<@NotNull Class<? extends E>> eventTypes() {
-        synchronized (this.lock) {
-            return new ArrayList<>(this.unbaked.keySet());
-        }
-    }
-
     @Override
     public <T extends E> @NotNull EventSubscription<T> subscribe(final @NotNull Class<T> event, final @NotNull EventConfig config, final @NotNull EventSubscriber<? super T> subscriber) {
         final EventSubscription<T> subscription = new EventSubscriptionImpl<>(event, config, subscriber);

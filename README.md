@@ -94,8 +94,6 @@ implementation 'com.google.code.gson:gson:2.13.1'
     }
     ```
 
-[comment]: <> (FIXME add mention of @ExchangeName annotation)
-
 2.  **Configure and Create a `RabbitEventBus`**
     Set up the `RabbitEventBus` with a Gson instance and a RabbitMQ channel.
 
@@ -105,24 +103,13 @@ implementation 'com.google.code.gson:gson:2.13.1'
     RabbitEventBus<RabbitEvent> rabbitEventBus = new RabbitEventBus<>(gson, channel);
     ```
 
-3.  **Register Event Configuration**
-    Configure how your event will be published to RabbitMQ.
-
-    ```java
-    RabbitEventConfig config = RabbitEventConfigImpl.builder()
-        .exchangeType(BuiltinExchangeType.FANOUT)
-        .properties(new AMQP.BasicProperties.Builder().build())
-        .build();
-    rabbitEventBus.registerConfig(MyRabbitEvent.class, config);
-    ```
-
-4.  **Publish an Event**
+3. **Publish an Event**
     Post the event. It will be sent to RabbitMQ.
     ```java
     rabbitEventBus.post(new MyRabbitEvent());
     ```
 
-5.  **Set up the Listener**
+4. **Set up the Listener**
     On a receiving application, set up the `RabbitMQListener` to consume messages and post them to a local `EventBus`.
 
     ```java

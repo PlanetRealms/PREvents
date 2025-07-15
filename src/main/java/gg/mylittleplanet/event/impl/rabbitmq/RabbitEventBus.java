@@ -1,15 +1,17 @@
 package gg.mylittleplanet.event.impl.rabbitmq;
 
 import com.google.gson.Gson;
+import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
+import gg.mylittleplanet.event.EventConfig;
 import gg.mylittleplanet.event.bus.EventBus;
-import gg.mylittleplanet.event.impl.rabbitmq.annotation.ExchangeName;
 import gg.mylittleplanet.event.impl.rabbitmq.annotation.RoutingKey;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,46 +25,46 @@ import java.util.concurrent.ConcurrentHashMap;
  * @param <E> The type of event that this bus handles and all of it's subtypes
  */
 public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
+    private final String exchangeName;
     private final Gson gson;
     private final Channel channel;
     @Getter
-    private final Map<Class<?>, RabbitEventConfig> configMap = new ConcurrentHashMap<>();
+    private final @NotNull String instanceId; // Unique identifier for this event bus instance
 
-    public RabbitEventBus(final @NotNull Gson gson, final @NotNull Channel channel) {
+    public RabbitEventBus(final @NotNull String exchangeName,
+                          final @NotNull Gson gson,
+                          final @NotNull Channel channel,
+                          final @NotNull String instanceId) {
+        this.exchangeName = exchangeName;
         this.gson = gson;
         this.channel = channel;
-    }
-
-    /**
-     * Registers a new {@link RabbitEventConfig} for the given event.
-     *
-     * @param event  the event
-     * @param config the config
-     * @param <T>    the event type
-     */
-    public <T extends E> void registerConfig(final @NotNull Class<T> event, final @NotNull RabbitEventConfig config) {
-        this.configMap.put(event, config);
+        this.instanceId = instanceId;
     }
 
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
         final Class<?> eventClass = event.getClass();
-        final RabbitEventConfig config = this.configMap.get(eventClass);
 
-        if (config != null) {
-            final String routingKey = this.resolveRoutingKey(eventClass);
-            final String exchangeName = this.resolveExchangeName(eventClass);
-            final String json = this.gson.toJson(event);
-            try {
-                this.channel.basicPublish(
-                        exchangeName,
-                        routingKey,
-                        config.properties(),
-                        json.getBytes(StandardCharsets.UTF_8)
-                );
-            } catch (final IOException e) {
-                throw new RuntimeException(e);
-            }
+        final String routingKey = this.resolveRoutingKey(eventClass);
+        final String json = this.gson.toJson(event);
+
+        Map<String, Object> headers = new HashMap<>();
+        headers.put("x-event-type", eventClass.getName());
+        headers.put("x-source-instance", this.instanceId);
+
+        try {
+            this.channel.basicPublish(
+                    exchangeName,
+                    routingKey,
+                    new AMQP.BasicProperties()
+                            .builder()
+                            .contentType("application/json")
+                            .headers(headers)
+                            .build(),
+                    json.getBytes(StandardCharsets.UTF_8)
+            );
+        } catch (final IOException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -77,13 +79,5 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         return eventClass.getSimpleName()
                 .replaceAll("(?<=[a-z])(?=[A-Z])", ".")
                 .toLowerCase();
-    }
-
-    private String resolveExchangeName(final @NotNull Class<?> eventClass) {
-        // Only check for an @ExchangeName annotation, otherwise use "events"
-        if (eventClass.isAnnotationPresent(ExchangeName.class)) {
-            return eventClass.getAnnotation(ExchangeName.class).value();
-        }
-        return "events"; // FIXME maybe make configurable??
     }
 }

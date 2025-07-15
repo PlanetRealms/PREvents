@@ -85,32 +85,15 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * @param targetInstance The instance ID of the target server to which the event should be sent
      * @param order Optional ordering parameter
      * @throws RuntimeException If there's an error publishing to RabbitMQ
+     * @see #post(RabbitEvent, OptionalInt)
      */
     public void postToServer(final @NotNull E event, final @NotNull String targetInstance, final @NotNull OptionalInt order) {
-        final Class<?> eventClass = event.getClass();
-
-        final String routingKey = this.resolveRoutingKey(eventClass);
-        final String json = this.gson.toJson(event, eventClass);
-
-        Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", eventClass.getName());
+        final Map<String, Object> headers = new HashMap<>();
+        headers.put("x-event-type", event.getClass().getName());
         headers.put("x-source-instance", this.instanceId);
         headers.put("x-target-instance", targetInstance);
 
-        try {
-            this.channel.basicPublish(
-                    exchangeName,
-                    routingKey,
-                    new AMQP.BasicProperties()
-                            .builder()
-                            .contentType("application/json")
-                            .headers(headers)
-                            .build(),
-                    json.getBytes(StandardCharsets.UTF_8)
-            );
-        } catch (final IOException e) {
-            throw new RuntimeException(e);
-        }
+        publishEvent(event, headers);
     }
 
     /**
@@ -128,14 +111,24 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      */
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
-        final Class<?> eventClass = event.getClass();
+        final Map<String, Object> headers = new HashMap<>();
+        headers.put("x-event-type", event.getClass().getName());
+        headers.put("x-source-instance", this.instanceId);
 
+        publishEvent(event, headers);
+    }
+
+    /**
+     * Common logic for publishing an event to the RabbitMQ exchange.
+     *
+     * @param event The event to publish
+     * @param headers The headers to include with the message
+     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     */
+    private void publishEvent(final @NotNull E event, final @NotNull Map<String, Object> headers) {
+        final Class<?> eventClass = event.getClass();
         final String routingKey = this.resolveRoutingKey(eventClass);
         final String json = this.gson.toJson(event, eventClass);
-
-        Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", eventClass.getName());
-        headers.put("x-source-instance", this.instanceId);
 
         try {
             this.channel.basicPublish(

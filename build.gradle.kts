@@ -5,8 +5,8 @@ plugins {
     `java-library`
 }
 
-group = "me.wega"
-version = "0.0.2"
+group = "gg.mylittleplanet"
+version = "0.1-SNAPSHOT"
 
 repositories {
     mavenCentral()

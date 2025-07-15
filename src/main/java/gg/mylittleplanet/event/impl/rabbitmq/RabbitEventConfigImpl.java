@@ -1,4 +1,3 @@
-
 package gg.mylittleplanet.event.impl.rabbitmq;
 
 import com.rabbitmq.client.AMQP;
@@ -6,45 +5,50 @@ import com.rabbitmq.client.BuiltinExchangeType;
 import gg.mylittleplanet.event.EventConfig;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Objects;
-
 /**
  * Implementation for {@link RabbitEventConfig}.
- *
- * @param <E> Event type
  */
-public record RabbitEventConfigImpl<E extends RabbitEvent>(
-    int order,
-    boolean acceptsCancelled,
-    boolean exact,
-    @NotNull String exchangeName,
-    @NotNull BuiltinExchangeType exchangeType,
-    @NotNull AMQP.BasicProperties properties
-) implements RabbitEventConfig<E> {
-
-    @Override
-    public @NotNull EventConfig order(final int order) {
-        return new RabbitEventConfigImpl<>(order, this.acceptsCancelled, this.exact, this.exchangeName, this.exchangeType,  this.properties);
-    }
-
-    @Override
-    public @NotNull EventConfig acceptsCancelled(final boolean acceptsCancelled) {
-        return new RabbitEventConfigImpl<>(this.order, acceptsCancelled, this.exact, this.exchangeName, this.exchangeType, this.properties);
-    }
-
-    @Override
-    public @NotNull EventConfig exact(final boolean exact) {
-        return new RabbitEventConfigImpl<>(this.order, this.acceptsCancelled, exact, this.exchangeName, this.exchangeType, this.properties);
-    }
+public record RabbitEventConfigImpl (
+        int order,
+        boolean acceptsCancelled,
+        boolean exact,
+        @NotNull BuiltinExchangeType exchangeType,
+        @NotNull AMQP.BasicProperties properties
+) implements RabbitEventConfig {
+    static final RabbitEventConfigImpl DEFAULTS = new RabbitEventConfigImpl(
+            DEFAULT_ORDER,
+            DEFAULT_ACCEPTS_CANCELLED,
+            DEFAULT_EXACT,
+            BuiltinExchangeType.FANOUT,
+            new AMQP.BasicProperties().builder()
+                    .contentType("application/json")
+                    .expiration("10000") // 10 seconds
+                    .build()
+    );
 
     /**
      * Creates a new builder.
      *
-     * @return a new builder
      * @param <E> Event type
+     * @return a new builder
      */
     public static <E extends RabbitEvent> @NotNull Builder<E> builder() {
         return new Builder<>();
+    }
+
+    @Override
+    public @NotNull EventConfig order(final int order) {
+        return new RabbitEventConfigImpl(order, this.acceptsCancelled, this.exact, this.exchangeType, this.properties);
+    }
+
+    @Override
+    public @NotNull EventConfig acceptsCancelled(final boolean acceptsCancelled) {
+        return new RabbitEventConfigImpl(this.order, acceptsCancelled, this.exact, this.exchangeType, this.properties);
+    }
+
+    @Override
+    public @NotNull EventConfig exact(final boolean exact) {
+        return new RabbitEventConfigImpl(this.order, this.acceptsCancelled, exact, this.exchangeType, this.properties);
     }
 
     /**
@@ -56,9 +60,11 @@ public record RabbitEventConfigImpl<E extends RabbitEvent>(
         private int order = EventConfig.DEFAULT_ORDER;
         private boolean acceptsCancelled = EventConfig.DEFAULT_ACCEPTS_CANCELLED;
         private boolean exact = EventConfig.DEFAULT_EXACT;
-        private String exchangeName = null;
-        private BuiltinExchangeType exchangeType = BuiltinExchangeType.DIRECT;
-        private AMQP.BasicProperties properties = null;
+        private BuiltinExchangeType exchangeType = BuiltinExchangeType.FANOUT;
+        private AMQP.BasicProperties properties = new AMQP.BasicProperties().builder()
+                .contentType("application/json")
+                .expiration("10000") // 10 seconds
+                .build();
 
         /**
          * Sets the post order.
@@ -94,17 +100,6 @@ public record RabbitEventConfigImpl<E extends RabbitEvent>(
         }
 
         /**
-         * Sets the exchange name.
-         *
-         * @param exchangeName the exchange name
-         * @return {@code this}
-         */
-        public @NotNull Builder<E> exchangeName(final @NotNull String exchangeName) {
-            this.exchangeName = exchangeName;
-            return this;
-        }
-
-        /**
          * Sets the exchange type.
          *
          * @param exchangeType the exchange type
@@ -131,16 +126,13 @@ public record RabbitEventConfigImpl<E extends RabbitEvent>(
          *
          * @return the built config
          */
-        public @NotNull RabbitEventConfigImpl<E> build() {
-            Objects.requireNonNull(this.exchangeName, "exchangeName");
-            Objects.requireNonNull(this.properties, "properties");
-            return new RabbitEventConfigImpl<>(
-                this.order,
-                this.acceptsCancelled,
-                this.exact,
-                this.exchangeName,
-                this.exchangeType,
-                this.properties
+        public @NotNull RabbitEventConfigImpl build() {
+            return new RabbitEventConfigImpl(
+                    this.order,
+                    this.acceptsCancelled,
+                    this.exact,
+                    this.exchangeType,
+                    this.properties
             );
         }
     }

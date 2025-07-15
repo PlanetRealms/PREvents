@@ -27,7 +27,6 @@ package gg.mylittleplanet.event;
  * A functional interface representing an object that can handle a given type of event.
  *
  * @param <E> the event type
- * @since 1.0.0
  */
 @FunctionalInterface
 public interface EventSubscriber<E> extends EventConsumer<E> {

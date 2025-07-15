@@ -29,39 +29,33 @@ import org.jetbrains.annotations.NotNull;
  * A subscription to an event.
  *
  * @param <E> the event type
- * @since 1.0.0
  */
 public interface EventSubscription<E> {
-  /**
-   * Gets the event type.
-   *
-   * @return the event type
-   * @since 1.0.0
-   */
-  @NotNull Class<E> event();
+    /**
+     * Gets the event type.
+     *
+     * @return the event type
+     */
+    @NotNull Class<E> event();
 
-  /**
-   * Gets the configuration.
-   *
-   * @return the configuration
-   * @since 1.0.0
-   */
-  @NotNull EventConfig config();
+    /**
+     * Gets the configuration.
+     *
+     * @return the configuration
+     */
+    @NotNull EventConfig config();
 
-  /**
-   * Gets the subscriber.
-   *
-   * @return the subscriber
-   * @since 1.0.0
-   */
-  @NotNull EventSubscriber<? super E> subscriber();
+    /**
+     * Gets the subscriber.
+     *
+     * @return the subscriber
+     */
+    @NotNull EventSubscriber<? super E> subscriber();
 
-  /**
-   * Disposes this subscription.
-   *
-   * <p>The subscriber held by this subscription will no longer receive events.</p>
-   *
-   * @since 1.0.0
-   */
-  void dispose();
+    /**
+     * Disposes this subscription.
+     *
+     * <p>The subscriber held by this subscription will no longer receive events.</p>
+     */
+    void dispose();
 }

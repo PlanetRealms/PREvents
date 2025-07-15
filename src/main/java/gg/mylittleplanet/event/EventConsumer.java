@@ -29,16 +29,14 @@ import org.jetbrains.annotations.NotNull;
  * A functional interface representing an object that can handle a given type of event.
  *
  * @param <E> the event type
- * @since 1.0.0
  */
 @FunctionalInterface
 public interface EventConsumer<E> {
-  /**
-   * Invokes this event consumer.
-   *
-   * @param event the event
-   * @throws Throwable if an exception is thrown
-   * @since 1.0.0
-   */
-  void on(final @NotNull E event) throws Throwable;
+    /**
+     * Invokes this event consumer.
+     *
+     * @param event the event
+     * @throws Throwable if an exception is thrown
+     */
+    void on(final @NotNull E event) throws Throwable;
 }

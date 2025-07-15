@@ -94,6 +94,8 @@ implementation 'com.google.code.gson:gson:2.13.1'
     }
     ```
 
+[comment]: <> (FIXME add mention of @ExchangeName annotation)
+
 2.  **Configure and Create a `RabbitEventBus`**
     Set up the `RabbitEventBus` with a Gson instance and a RabbitMQ channel.
 
@@ -107,9 +109,8 @@ implementation 'com.google.code.gson:gson:2.13.1'
     Configure how your event will be published to RabbitMQ.
 
     ```java
-    RabbitEventConfig<MyRabbitEvent> config = RabbitEventConfigImpl.<MyRabbitEvent>builder()
-        .exchangeName("my_exchange")
-        .exchangeType(BuiltinExchangeType.TOPIC)
+    RabbitEventConfig config = RabbitEventConfigImpl.builder()
+        .exchangeType(BuiltinExchangeType.FANOUT)
         .properties(new AMQP.BasicProperties.Builder().build())
         .build();
     rabbitEventBus.registerConfig(MyRabbitEvent.class, config);

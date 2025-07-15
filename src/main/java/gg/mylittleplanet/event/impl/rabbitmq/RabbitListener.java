@@ -1,4 +1,3 @@
-
 package gg.mylittleplanet.event.impl.rabbitmq;
 
 import com.google.gson.Gson;
@@ -16,10 +15,10 @@ import java.util.OptionalInt;
  * Listens to a specified RabbitMQ queue, deserializes messages back into event objects,
  * and posts them to a local {@link EventBus}.
  */
-public class RabbitListener {
+public class RabbitListener<E extends Event> {
     private final Channel channel;
     private final Gson gson;
-    private final EventBus<Event> localEventBus;
+    private final EventBus<E> localEventBus;
 
     /**
      * Constructs a new RabbitMQListener.
@@ -31,7 +30,7 @@ public class RabbitListener {
     public RabbitListener(
             final @NotNull Channel channel,
             final @NotNull Gson gson,
-            final @NotNull EventBus<Event> localEventBus
+            final @NotNull EventBus<E> localEventBus
     ) {
         this.channel = channel;
         this.gson = gson;
@@ -65,7 +64,7 @@ public class RabbitListener {
 
                 // 3. Get the message body and deserialize it from JSON to an event object.
                 final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                final Event event = (Event) this.gson.fromJson(messageBody, eventClass);
+                final E event = (E) this.gson.fromJson(messageBody, eventClass);
 
                 // 4. Post the fully reconstructed event to the local event bus.
                 this.localEventBus.post(event, OptionalInt.empty());
@@ -83,7 +82,8 @@ public class RabbitListener {
         };
 
         // Start the consumer with auto-acknowledgement set to false.
-        this.channel.basicConsume(queueName, false, deliverCallback, consumerTag -> {});
+        this.channel.basicConsume(queueName, false, deliverCallback, consumerTag -> {
+        });
     }
 }
 

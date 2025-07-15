@@ -26,64 +26,68 @@ package gg.mylittleplanet.event;
 import org.jetbrains.annotations.NotNull;
 
 record EventConfigImpl(
-  int order,
-  boolean acceptsCancelled,
-  boolean exact
+        int order,
+        boolean acceptsCancelled,
+        boolean exact
 ) implements EventConfig {
-  static final EventConfigImpl DEFAULTS = new EventConfigImpl(DEFAULT_ORDER, DEFAULT_ACCEPTS_CANCELLED, DEFAULT_EXACT);
+    static final EventConfigImpl DEFAULTS = new EventConfigImpl(
+            DEFAULT_ORDER,
+            DEFAULT_ACCEPTS_CANCELLED,
+            DEFAULT_EXACT
+    );
 
-  static EventConfigImpl create(
-    final int order,
-    final boolean acceptsCancelled,
-    final boolean exact
-  ) {
-    if (order == DEFAULT_ORDER && acceptsCancelled == DEFAULT_ACCEPTS_CANCELLED && exact == DEFAULT_EXACT) {
-      return DEFAULTS;
-    }
-    return new EventConfigImpl(order, acceptsCancelled, exact);
-  }
-
-  @Override
-  public @NotNull EventConfig order(final int order) {
-    return create(order, this.acceptsCancelled, this.exact);
-  }
-
-  @Override
-  public @NotNull EventConfig acceptsCancelled(final boolean acceptsCancelled) {
-    return create(this.order, acceptsCancelled, this.exact);
-  }
-
-  @Override
-  public @NotNull EventConfig exact(final boolean exact) {
-    return create(this.order, this.acceptsCancelled, exact);
-  }
-
-  static final class BuilderImpl implements Builder {
-    private int order = DEFAULT_ORDER;
-    private boolean acceptsCancelled = DEFAULT_ACCEPTS_CANCELLED;
-    private boolean exact = DEFAULT_EXACT;
-
-    @Override
-    public @NotNull Builder order(final int order) {
-      this.order = order;
-      return this;
+    static EventConfigImpl create(
+            final int order,
+            final boolean acceptsCancelled,
+            final boolean exact
+    ) {
+        if (order == DEFAULT_ORDER && acceptsCancelled == DEFAULT_ACCEPTS_CANCELLED && exact == DEFAULT_EXACT) {
+            return DEFAULTS;
+        }
+        return new EventConfigImpl(order, acceptsCancelled, exact);
     }
 
     @Override
-    public @NotNull Builder acceptsCancelled(final boolean acceptsCancelled) {
-      this.acceptsCancelled = acceptsCancelled;
-      return this;
+    public @NotNull EventConfig order(final int order) {
+        return create(order, this.acceptsCancelled, this.exact);
     }
 
     @Override
-    public @NotNull Builder exact(final boolean exact) {
-      this.exact = exact;
-      return this;
+    public @NotNull EventConfig acceptsCancelled(final boolean acceptsCancelled) {
+        return create(this.order, acceptsCancelled, this.exact);
     }
 
     @Override
-    public @NotNull EventConfig build() {
-      return create(this.order, this.acceptsCancelled, this.exact);
+    public @NotNull EventConfig exact(final boolean exact) {
+        return create(this.order, this.acceptsCancelled, exact);
     }
-  }
+
+    static final class BuilderImpl implements Builder {
+        private int order = DEFAULT_ORDER;
+        private boolean acceptsCancelled = DEFAULT_ACCEPTS_CANCELLED;
+        private boolean exact = DEFAULT_EXACT;
+
+        @Override
+        public @NotNull Builder order(final int order) {
+            this.order = order;
+            return this;
+        }
+
+        @Override
+        public @NotNull Builder acceptsCancelled(final boolean acceptsCancelled) {
+            this.acceptsCancelled = acceptsCancelled;
+            return this;
+        }
+
+        @Override
+        public @NotNull Builder exact(final boolean exact) {
+            this.exact = exact;
+            return this;
+        }
+
+        @Override
+        public @NotNull EventConfig build() {
+            return create(this.order, this.acceptsCancelled, this.exact);
+        }
+    }
 }

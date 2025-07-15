@@ -25,22 +25,20 @@ package gg.mylittleplanet.event;
 
 /**
  * An abstract implementation of something that can be cancelled.
- *
- * @since 1.0.0
  */
 public abstract class AbstractCancellable implements Cancellable {
-  protected boolean cancelled;
+    protected boolean cancelled;
 
-  protected AbstractCancellable() {
-  }
+    protected AbstractCancellable() {
+    }
 
-  @Override
-  public boolean cancelled() {
-    return this.cancelled;
-  }
+    @Override
+    public boolean cancelled() {
+        return this.cancelled;
+    }
 
-  @Override
-  public void cancelled(final boolean cancelled) {
-    this.cancelled = cancelled;
-  }
+    @Override
+    public void cancelled(final boolean cancelled) {
+        this.cancelled = cancelled;
+    }
 }

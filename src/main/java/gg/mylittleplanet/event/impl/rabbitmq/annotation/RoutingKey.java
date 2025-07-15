@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.impl.rabbitmq;
+package gg.mylittleplanet.event.impl.rabbitmq.annotation;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -7,8 +7,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-@Retention(RetentionPolicy.RUNTIME) // Makes the annotation available at runtime for inspection
-@Target(ElementType.TYPE)           // Allows the annotation to be placed on classes
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
 public @interface RoutingKey {
     @NotNull String value();
 }

@@ -25,23 +25,19 @@ package gg.mylittleplanet.event;
 
 /**
  * Something that can be cancelled.
- *
- * @since 1.0.0
  */
 public interface Cancellable {
-  /**
-   * Gets the cancelled state.
-   *
-   * @return the cancelled state
-   * @since 1.0.0
-   */
-  boolean cancelled();
+    /**
+     * Gets the cancelled state.
+     *
+     * @return the cancelled state
+     */
+    boolean cancelled();
 
-  /**
-   * Sets the cancelled state.
-   *
-   * @param cancelled the cancelled state
-   * @since 1.0.0
-   */
-  void cancelled(final boolean cancelled);
+    /**
+     * Sets the cancelled state.
+     *
+     * @param cancelled the cancelled state
+     */
+    void cancelled(final boolean cancelled);
 }

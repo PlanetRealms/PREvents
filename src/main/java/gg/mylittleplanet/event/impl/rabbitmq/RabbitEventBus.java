@@ -83,11 +83,10 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      *
      * @param event The event to publish
      * @param targetInstance The instance ID of the target server to which the event should be sent
-     * @param order Optional ordering parameter
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      * @see #post(RabbitEvent, OptionalInt)
      */
-    public void postToServer(final @NotNull E event, final @NotNull String targetInstance, final @NotNull OptionalInt order) {
+    public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
         final Map<String, Object> headers = new HashMap<>();
         headers.put("x-event-type", event.getClass().getName());
         headers.put("x-source-instance", this.instanceId);

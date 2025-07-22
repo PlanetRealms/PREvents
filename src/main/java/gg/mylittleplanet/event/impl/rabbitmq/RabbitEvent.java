@@ -21,4 +21,11 @@ public interface RabbitEvent {
      * @return The unique instance ID for this RabbitMQ event bus.
      */
     @NotNull String getInstanceId();
+
+    /**
+     * Is used to identify the type of event being processed.
+     * Full class name is recommended to avoid conflicts.
+     * @return The name of the event.
+     */
+    @NotNull String getEventName();
 }

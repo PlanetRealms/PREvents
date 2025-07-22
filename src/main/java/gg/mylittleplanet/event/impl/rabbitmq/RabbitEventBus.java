@@ -88,7 +88,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      */
     public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
         final Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", event.getClass().getName());
+        headers.put("x-event-type", event.getEventName());
         headers.put("x-source-instance", this.instanceId);
         headers.put("x-target-instance", targetInstance);
 
@@ -100,7 +100,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * <p>
      * The event is serialized to JSON and published with appropriate headers including:
      * <ul>
-     *   <li>x-event-type: The fully qualified class name of the event</li>
+     *   <li>x-event-type: A unique identifier for the event type, typically the full class name</li>
      *   <li>x-source-instance: The unique identifier of this event bus instance</li>
      * </ul>
      *
@@ -111,7 +111,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
         final Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", event.getClass().getName());
+        headers.put("x-event-type", event.getEventName());
         headers.put("x-source-instance", this.instanceId);
 
         publishEvent(event, headers);

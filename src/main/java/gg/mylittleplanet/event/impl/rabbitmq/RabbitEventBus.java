@@ -83,11 +83,23 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      *
      * @param event The event to publish
      * @param targetInstance The instance ID of the target server to which the event should be sent
-     * @param order Optional ordering parameter
+     * @param order Optional ordering parameter. This is not used in RabbitMQ implementation but required by the interface.
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      * @see #post(RabbitEvent, OptionalInt)
      */
     public void postToServer(final @NotNull E event, final @NotNull String targetInstance, final @NotNull OptionalInt order) {
+        this.postToServer(event, targetInstance);
+    }
+
+    /**
+     * Posts an event to a specific target server.
+     *
+     * @param event The event to publish
+     * @param targetInstance The instance ID of the target server to which the event should be sent
+     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     * @see #post(RabbitEvent, OptionalInt)
+     */
+    public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
         final Map<String, Object> headers = new HashMap<>();
         headers.put("x-event-type", event.getClass().getName());
         headers.put("x-source-instance", this.instanceId);
@@ -111,6 +123,23 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      */
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
+        this.post(event);
+    }
+
+    /**
+     * Posts an event to the RabbitMQ exchange.
+     * <p>
+     * The event is serialized to JSON and published with appropriate headers including:
+     * <ul>
+     *   <li>x-event-type: The fully qualified class name of the event</li>
+     *   <li>x-source-instance: The unique identifier of this event bus instance</li>
+     * </ul>
+     *
+     * @param event The event to publish
+     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     */
+    @Override
+    public void post(final @NotNull E event) {
         final Map<String, Object> headers = new HashMap<>();
         headers.put("x-event-type", event.getClass().getName());
         headers.put("x-source-instance", this.instanceId);

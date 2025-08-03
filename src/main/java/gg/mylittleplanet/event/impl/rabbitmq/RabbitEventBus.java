@@ -83,19 +83,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      *
      * @param event The event to publish
      * @param targetInstance The instance ID of the target server to which the event should be sent
-     * @param order Optional ordering parameter. This is not used in RabbitMQ implementation but required by the interface.
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
-     * @see #post(RabbitEvent, OptionalInt)
-     */
-    public void postToServer(final @NotNull E event, final @NotNull String targetInstance, final @NotNull OptionalInt order) {
-        this.postToServer(event, targetInstance);
-    }
-
-    /**
-     * Posts an event to a specific target server.
-     *
-     * @param event The event to publish
-     * @param targetInstance The instance ID of the target server to which the event should be sent
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      * @see #post(RabbitEvent, OptionalInt)
      */

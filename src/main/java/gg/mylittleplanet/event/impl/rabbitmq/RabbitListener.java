@@ -88,8 +88,9 @@ public class RabbitListener<E extends RabbitEvent> {
                 if (delivery.getProperties().getHeaders().containsKey("x-source-instance")) {
                     String sourceInstanceId = delivery.getProperties().getHeaders().get("x-source-instance").toString();
                     if (this.instanceId.equals(sourceInstanceId)) {
-                        // Message was sent by this instance, acknowledge but don't process
-                        this.channel.basicAck(deliveryTag, false);
+                        if (channel.isOpen())
+                            // Message was sent by this instance, acknowledge but don't process
+                            this.channel.basicAck(deliveryTag, false);
                         return;
                     }
                 }
@@ -98,8 +99,9 @@ public class RabbitListener<E extends RabbitEvent> {
                 if (delivery.getProperties().getHeaders().containsKey("x-target-instance")) {
                     String targetInstance = delivery.getProperties().getHeaders().get("x-target-instance").toString();
                     if (!this.instanceId.equals(targetInstance)) {
-                        // Message is targeted at a different server, acknowledge but don't process
-                        this.channel.basicAck(deliveryTag, false);
+                        if (channel.isOpen())
+                            // Message is targeted at a different server, acknowledge but don't process
+                            this.channel.basicAck(deliveryTag, false);
                         return;
                     }
                 }
@@ -107,8 +109,9 @@ public class RabbitListener<E extends RabbitEvent> {
                 // Get the 'x-event-type' header to determine the event class.
                 final String eventTypeHeader = delivery.getProperties().getHeaders().get("x-event-type").toString();
                 if (eventTypeHeader == null || eventTypeHeader.isEmpty()) {
-                    // Negatively acknowledge the message and don't requeue it.
-                    this.channel.basicNack(deliveryTag, false, false);
+                    if (channel.isOpen())
+                        // Negatively acknowledge the message and don't requeue it.
+                        this.channel.basicNack(deliveryTag, false, false);
                     return;
                 }
 
@@ -123,13 +126,15 @@ public class RabbitListener<E extends RabbitEvent> {
                 // Post the fully reconstructed event to the local event bus.
                 this.localEventBus.post(event, OptionalInt.empty());
 
-                // Acknowledge the message, confirming it has been processed successfully.
-                this.channel.basicAck(deliveryTag, false);
+                if (channel.isOpen())
+                    // Acknowledge the message, confirming it has been processed successfully.
+                    this.channel.basicAck(deliveryTag, false);
             } catch (final Exception e) {
                 // If any exception occurs, print the error and negatively acknowledge the message.
                 System.err.println("Failed to process message. It will be rejected.");
                 e.printStackTrace();
-                this.channel.basicNack(deliveryTag, false, false);
+                if (channel.isOpen())
+                    this.channel.basicNack(deliveryTag, false, false);
             }
         };
 

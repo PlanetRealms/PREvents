@@ -60,10 +60,10 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     /**
      * Creates a new RabbitMQ-backed event bus.
      *
-     * @param exchangeName The name of the RabbitMQ exchange to publish events to
-     * @param gson The Gson instance for serializing events to JSON
-     * @param channel The RabbitMQ channel to use for publishing messages
-     * @param instanceId A unique identifier for this event bus instance
+     * @param exchangeName   The name of the RabbitMQ exchange to publish events to
+     * @param gson           The Gson instance for serializing events to JSON
+     * @param channel        The RabbitMQ channel to use for publishing messages
+     * @param instanceId     A unique identifier for this event bus instance
      * @param baseEventClass The class object representing the base event type this bus handles
      */
     public RabbitEventBus(final @NotNull String exchangeName,
@@ -81,7 +81,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     /**
      * Posts an event to a specific target server.
      *
-     * @param event The event to publish
+     * @param event          The event to publish
      * @param targetInstance The instance ID of the target server to which the event should be sent
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      * @see #post(RabbitEvent, OptionalInt)
@@ -128,7 +128,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     @Override
     public void post(final @NotNull E event) {
         final Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", event.getClass().getName());
+        headers.put("x-event-type", event.getEventId());
         headers.put("x-source-instance", this.instanceId);
 
         publishEvent(event, headers);
@@ -137,13 +137,13 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     /**
      * Common logic for publishing an event to the RabbitMQ exchange.
      *
-     * @param event The event to publish
+     * @param event   The event to publish
      * @param headers The headers to include with the message
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      */
     private void publishEvent(final @NotNull E event, final @NotNull Map<String, Object> headers) {
         final Class<?> eventClass = event.getClass();
-        final String routingKey = this.resolveRoutingKey(eventClass);
+        final String routingKey = this.resolveRoutingKey(event);
         final String json = this.gson.toJson(event, eventClass);
 
         try {
@@ -171,29 +171,34 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      *   <li>If not found, generating a routing key from the class name (e.g., "TestEvent" becomes "test.event")</li>
      * </ol>
      *
-     * @param eventClass The event class to determine a routing key for
+     * @param event The event to determine a routing key for
      * @return The resolved routing key string
      */
-    private String resolveRoutingKey(final @NotNull Class<?> eventClass) {
-        // Find the base class in the hierarchy that extends the base event class
-        Class<?> baseClass = eventClass;
-        Class<?> currentClass = eventClass;
+    private String resolveRoutingKey(final @NotNull E event) {
+        if (!event.getEventId().equals(event.getClass().getName()))
+            return event.getEventId();
+        else {
+            final Class<?> eventClass = event.getClass();
+            // Find the base class in the hierarchy that extends the base event class
+            Class<?> baseClass = eventClass;
+            Class<?> currentClass = eventClass;
 
-        // First, find the lowest class in the hierarchy (closest to the base event class)
-        while (currentClass != baseEventClass && currentClass != null && currentClass != Object.class) {
-            baseClass = currentClass;
-            currentClass = currentClass.getSuperclass();
+            // First, find the lowest class in the hierarchy (closest to the base event class)
+            while (currentClass != baseEventClass && currentClass != null && currentClass != Object.class) {
+                baseClass = currentClass;
+                currentClass = currentClass.getSuperclass();
+            }
+
+            // Now check if the base class has the routing key annotation
+            if (baseClass.isAnnotationPresent(RoutingKey.class)) {
+                return baseClass.getAnnotation(RoutingKey.class).value();
+            }
+
+            // If no annotation found, generate from the base class name
+            // This converts "TestEvent" to "test.event"
+            return baseClass.getSimpleName()
+                    .replaceAll("(?<=[a-z])(?=[A-Z])", ".")
+                    .toLowerCase();
         }
-
-        // Now check if the base class has the routing key annotation
-        if (baseClass.isAnnotationPresent(RoutingKey.class)) {
-            return baseClass.getAnnotation(RoutingKey.class).value();
-        }
-
-        // If no annotation found, generate from the base class name
-        // This converts "TestEvent" to "test.event"
-        return baseClass.getSimpleName()
-                .replaceAll("(?<=[a-z])(?=[A-Z])", ".")
-                .toLowerCase();
     }
 }

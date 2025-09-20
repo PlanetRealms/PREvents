@@ -21,4 +21,8 @@ public interface RabbitEvent {
      * @return The unique instance ID for this RabbitMQ event bus.
      */
     @NotNull String getInstanceId();
+
+    default @NotNull String getEventId() {
+        return this.getClass().getName();
+    }
 }

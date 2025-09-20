@@ -5,10 +5,14 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
 import gg.mylittleplanet.event.bus.EventBus;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.OptionalInt;
+import java.util.function.Function;
 
 /**
  * Listens to a specified RabbitMQ queue, deserializes messages back into event objects,
@@ -38,6 +42,12 @@ public class RabbitListener<E extends RabbitEvent> {
      * instance ID used by the corresponding {@link RabbitEventBus}.
      */
     private final String instanceId;
+
+    private final @NotNull Map<@NotNull String, @NotNull Function<@NotNull String, @Nullable E>> eventConstructors = new HashMap<>();
+
+    public void registerEventConstructor(final @NotNull String eventId, final@NotNull Function<@NotNull String, @Nullable E> constructor) {
+        this.eventConstructors.put(eventId, constructor);
+    }
 
     /**
      * Constructs a new RabbitListener.
@@ -115,13 +125,26 @@ public class RabbitListener<E extends RabbitEvent> {
                     return;
                 }
 
-                // Use reflection to get the class object for the event.
-                final Class<?> eventClass = Class.forName(eventTypeHeader);
+                E event;
 
-                // Get the message body and deserialize it from JSON to an event object.
-                final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                //noinspection unchecked
-                final E event = (E) this.gson.fromJson(messageBody, eventClass);
+                if (this.eventConstructors.containsKey(eventTypeHeader)) {
+                    final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
+                    event = this.eventConstructors.get(eventTypeHeader).apply(messageBody);
+                    if (event == null) {
+                        if (channel.isOpen())
+                            // Negatively acknowledge the message and don't requeue it.
+                            this.channel.basicNack(deliveryTag, false, false);
+                        return;
+                    }
+                } else {
+                    // Use reflection to get the class object for the event.
+                    final Class<?> eventClass = Class.forName(eventTypeHeader);
+
+                    // Get the message body and deserialize it from JSON to an event object.
+                    final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
+                    //noinspection unchecked
+                    event = (E) this.gson.fromJson(messageBody, eventClass);
+                }
 
                 // Post the fully reconstructed event to the local event bus.
                 this.localEventBus.post(event, OptionalInt.empty());

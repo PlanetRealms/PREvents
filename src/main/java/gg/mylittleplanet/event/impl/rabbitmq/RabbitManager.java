@@ -5,6 +5,7 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.concurrent.TimeoutException;
@@ -17,6 +18,7 @@ public final class RabbitManager {
     @Getter
     private Channel channel;
     private final ConnectionFactory factory;
+    private final @Nullable Runnable shutdownCallback;
 
     /**
      * Sets parameters and creates new channel and queue.
@@ -24,7 +26,9 @@ public final class RabbitManager {
     public RabbitManager(@NotNull String user,
                          @NotNull String password,
                          @NotNull String ip,
-                         @NotNull Integer port) {
+                         @NotNull Integer port,
+                         @Nullable Runnable shutdownCallback) {
+        this.shutdownCallback = shutdownCallback;
         this.factory = new ConnectionFactory();
         this.factory.setUsername(user);
         this.factory.setPassword(password);
@@ -36,6 +40,15 @@ public final class RabbitManager {
         try {
             this.connection = factory.newConnection();
             this.channel = connection.createChannel();
+
+            this.connection.addShutdownListener(cause -> {
+                if (shutdownCallback != null)
+                    shutdownCallback.run();
+            });
+            this.channel.addShutdownListener(cause -> {
+                if (shutdownCallback != null)
+                    shutdownCallback.run();
+            });
         } catch (IOException | TimeoutException e) {
             throw new RuntimeException("Failed to initialize RabbitMQ connection or channel", e);
         }

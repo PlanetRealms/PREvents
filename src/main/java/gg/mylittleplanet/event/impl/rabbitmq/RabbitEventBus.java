@@ -88,7 +88,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      */
     public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
         final Map<String, Object> headers = new HashMap<>();
-        headers.put("x-event-type", event.getClass().getName());
+        headers.put("x-event-type", event.getEventId());
         headers.put("x-source-instance", this.instanceId);
         headers.put("x-target-instance", targetInstance);
 

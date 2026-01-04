@@ -18,9 +18,9 @@ public interface RabbitEvent {
      * This ID is used to prevent processing events that originated from this same instance,
      * thus avoiding feedback loops in distributed event processing.
      *
-     * @return The unique instance ID for this RabbitMQ event bus.
+     * @return The unique ID for this RabbitMQ event bus instance.
      */
-    @NotNull String getInstanceId();
+    @NotNull String getOriginServerId();
 
     default @NotNull String getEventId() {
         return this.getClass().getName();

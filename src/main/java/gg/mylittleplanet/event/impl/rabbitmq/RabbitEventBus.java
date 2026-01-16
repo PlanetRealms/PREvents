@@ -40,6 +40,7 @@ import java.util.OptionalInt;
  *
  * @param <E> The type of event that this bus handles and all of its subtypes
  */
+// FIXME should be using topic or direct exchange rather than fanout (maybe use even consumer tag?)
 public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     private final String exchangeName;
     private final Gson gson;

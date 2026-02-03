@@ -1,8 +1,10 @@
 package gg.mylittleplanet.event.impl.rabbitmq;
 
 import com.google.gson.Gson;
+import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
+import com.rabbitmq.client.Delivery;
 import gg.mylittleplanet.event.bus.EventBus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -93,64 +95,120 @@ public class RabbitListener<E extends RabbitEvent> {
             final long deliveryTag = delivery.getEnvelope().getDeliveryTag();
 
             try {
-                final var headers = delivery.getProperties().getHeaders();
-
-                // Skip broadcast messages from self (fast path - no deserialization)
-                if (headers.containsKey("x-source-instance")) {
-                    final String sourceInstanceId = headers.get("x-source-instance").toString();
-                    if (this.instanceId.equals(sourceInstanceId)) {
-                        if (channel.isOpen())
-                            this.channel.basicAck(deliveryTag, false);
-                        return;
-                    }
-                }
-
-                // Get the event type header
-                final Object eventTypeObj = headers.get("x-event-type");
-                if (eventTypeObj == null) {
-                    if (channel.isOpen())
-                        this.channel.basicNack(deliveryTag, false, false);
+                // 1. Validation Logic (Keep this fast and synchronous)
+                E event = this.extractEvent(delivery);
+                if (event == null) {
+                    this.safeAck(deliveryTag, false); // Nack handled inside helper
                     return;
                 }
 
-                final String eventType = eventTypeObj.toString();
-                if (eventType.isEmpty()) {
-                    if (channel.isOpen())
-                        this.channel.basicNack(deliveryTag, false, false);
-                    return;
-                }
+                // 2. Async Execution
+                this.localEventBus.post(event, OptionalInt.empty())
+                        .thenAccept(v -> handleSuccessfulExecution(delivery, deliveryTag, event))
+                        .exceptionally(ex -> {
+                            handleFailedExecution(deliveryTag, ex);
+                            return null;
+                        });
 
-                // Deserialize the event
-                final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                final E event;
-
-                if (this.eventConstructors.containsKey(eventType)) {
-                    event = this.eventConstructors.get(eventType).apply(messageBody);
-                    if (event == null) {
-                        if (channel.isOpen())
-                            this.channel.basicNack(deliveryTag, false, false);
-                        return;
-                    }
-                } else {
-                    final Class<?> eventClass = Class.forName(eventType);
-                    //noinspection unchecked
-                    event = (E) this.gson.fromJson(messageBody, eventClass);
-                }
-
-                // Post to local event bus
-                this.localEventBus.post(event, OptionalInt.empty());
-
-                if (channel.isOpen())
-                    this.channel.basicAck(deliveryTag, false);
-
-            } catch (final Exception e) {
-                System.err.println("Failed to process message. It will be rejected.");
-                e.printStackTrace();
-                if (channel.isOpen())
-                    this.channel.basicNack(deliveryTag, false, false);
+            } catch (Exception e) {
+                handleFailedExecution(deliveryTag, e);
             }
         };
 
         this.channel.basicConsume(queueName, false, deliverCallback, consumerTag -> {});
+    }
+
+    private void safeAck(long deliveryTag, boolean success) {
+        try {
+            if (!channel.isOpen()) return;
+
+            if (success) {
+                this.channel.basicAck(deliveryTag, false);
+            } else {
+                this.channel.basicNack(deliveryTag, false, false);
+            }
+        } catch (IOException e) {
+            System.err.println("Critical: Failed to send Ack/Nack for tag " + deliveryTag);
+            e.printStackTrace();
+        }
+    }
+
+    private void handleFailedExecution(long deliveryTag, Throwable throwable) {
+        System.err.println("Failed to process message " + deliveryTag + ". Rejecting.");
+        throwable.printStackTrace();
+
+        // We Nack without requeueing to prevent the same bad message
+        // from crashing the server repeatedly.
+        this.safeAck(deliveryTag, false);
+    }
+
+    /**
+     * Finalizes the message lifecycle.
+     * If the event was a Request, it dispatches the response to the 'replyTo'
+     * address via the default exchange and it ACKs the message to
+     * remove it from the instance's RPC queue.
+     */
+    private void handleSuccessfulExecution(Delivery delivery, long tag, E event) {
+        try {
+            if (!channel.isOpen()) return;
+
+            // RPC Reply Logic
+            String replyTo = delivery.getProperties().getReplyTo();
+            String correlationId = delivery.getProperties().getCorrelationId();
+
+            if (event instanceof RabbitRequest<?> request && replyTo != null && correlationId != null) {
+                Object response = request.getResponse();
+                if (response != null) {
+                    this.channel.basicPublish("", replyTo,
+                            new AMQP.BasicProperties.Builder().correlationId(correlationId).build(),
+                            this.gson.toJson(response).getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            this.channel.basicAck(tag, false);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Performs several checks to make sure it's valid data, and
+     * deserializes it into an object.
+     */
+    private @Nullable E extractEvent(@NotNull Delivery delivery) {
+        final var headers = delivery.getProperties().getHeaders();
+        if (headers == null) return null;
+
+        // Skip broadcast messages from self (fast path - no deserialization)
+        if (headers.containsKey("x-source-instance")) {
+            final String sourceInstanceId = headers.get("x-source-instance").toString();
+            if (this.instanceId.equals(sourceInstanceId)) {
+                return null;
+            }
+        }
+
+        // Get the event type header
+        final Object eventTypeObj = headers.get("x-event-type");
+        if (eventTypeObj == null) return null;
+
+        final String eventType = eventTypeObj.toString();
+        if (eventType.isEmpty()) return null;
+
+        // Deserialize the event
+        final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
+
+        try {
+            // Use custom constructor if registered, otherwise fallback to reflection
+            if (this.eventConstructors.containsKey(eventType)) {
+                return this.eventConstructors.get(eventType).apply(messageBody);
+            } else {
+                final Class<?> eventClass = Class.forName(eventType);
+                //noinspection unchecked
+                return (E) this.gson.fromJson(messageBody, eventClass);
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to deserialize event type: " + eventType);
+            e.printStackTrace();
+            return null;
+        }
     }
 }

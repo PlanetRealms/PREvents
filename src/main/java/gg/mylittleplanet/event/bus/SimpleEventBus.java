@@ -29,8 +29,10 @@ import gg.mylittleplanet.event.EventSubscription;
 import gg.mylittleplanet.event.registry.EventRegistry;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * A simple implementation of an event bus.
@@ -55,21 +57,28 @@ public class SimpleEventBus<E> implements EventBus<E> {
     }
 
     @Override
-    public void post(final @NotNull E event, final @NotNull OptionalInt order) {
+    public CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order) {
         @SuppressWarnings("unchecked") final Class<? extends E> type = (Class<? extends E>) event.getClass();
         final List<EventSubscription<? super E>> subscriptions = this.registry.subscriptions(type);
-        if (subscriptions.isEmpty()) {
-            return;
-        }
+
+        if (subscriptions.isEmpty())
+            return CompletableFuture.completedFuture(null);
+
+
+        final List<CompletableFuture<Void>> futures = new ArrayList<>();
         for (final EventSubscription<? super E> subscription : subscriptions) {
             if (this.accepts(subscription, event, order)) {
                 try {
-                    subscription.subscriber().onEvent(event);
+                    futures.add(subscription.subscriber().onEvent(event));
                 } catch (final Throwable t) {
                     this.exceptions.eventExceptionCaught(this, subscription, event, t);
+                    // We return a failed future so the network listener knows something broke
+                    return CompletableFuture.failedFuture(t);
                 }
             }
         }
+
+        return CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
     }
 
     @SuppressWarnings("RedundantIfStatement")

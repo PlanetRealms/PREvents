@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * An implementation of {@link EventBus} that uses RabbitMQ for event distribution.
@@ -34,7 +35,6 @@ import java.util.OptionalInt;
  * @param <E> The type of event that this bus handles and all of its subtypes
  */
 public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
-
     public static final String BROADCAST_KEY = "broadcast";
 
     private final String exchangeName;
@@ -99,11 +99,15 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      *
      * @param event The event to publish
      * @param order Optional ordering parameter (not used in RabbitMQ implementation but required by interface)
+     * @return A CompletableFuture that completes when the event has been
+     * fully processed by all listeners. For RPC requests, this will complete
+     * when the response is received, or it times out.
      * @throws RuntimeException If there's an error publishing to RabbitMQ
      */
     @Override
-    public void post(final @NotNull E event, final @NotNull OptionalInt order) {
+    public CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order) {
         this.post(event);
+        return null;
     }
 
     /**

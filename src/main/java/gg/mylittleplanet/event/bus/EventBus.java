@@ -27,6 +27,7 @@ import gg.mylittleplanet.event.EventSubscription;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * An event bus.
@@ -48,9 +49,12 @@ public interface EventBus<E> {
      *
      * @param event the event
      * @param order the order
+     * @return A CompletableFuture that completes when the event has been
+     * fully processed by all listeners. For RPC requests, this will complete
+     * when the response is received, or it times out.
      */
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-    void post(final @NotNull E event, final @NotNull OptionalInt order);
+    CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order);
 
     /**
      * An event exception handler.

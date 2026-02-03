@@ -23,11 +23,17 @@
  */
 package gg.mylittleplanet.event;
 
+import org.jetbrains.annotations.NotNull;
+
+import java.util.concurrent.CompletableFuture;
+
 /**
  * A functional interface representing an object that can handle a given type of event.
  *
  * @param <E> the event type
  */
 @FunctionalInterface
-public interface EventSubscriber<E> extends EventConsumer<E> {
+public interface EventSubscriber<E> {
+
+    @NotNull CompletableFuture<Void> onEvent(@NotNull E event);
 }

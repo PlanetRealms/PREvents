@@ -38,12 +38,12 @@ import java.util.function.Predicate;
  * @param <E> the base event type
  */
 public class SimpleEventRegistry<E> implements EventRegistry<E> {
-    private static final Comparator<EventSubscription<?>> ORDER_COMPARATOR = Comparator.comparingInt(subscription -> subscription.config().order());
+    private static final Comparator<EventSubscription<?, ?>> ORDER_COMPARATOR = Comparator.comparingInt(subscription -> subscription.config().order());
 
     private final Map<Class<? extends E>, Collection<? extends Class<?>>> classes = new HashMap<>();
 
-    private final Map<Class<? extends E>, List<EventSubscription<? super E>>> unbaked = new HashMap<>();
-    private final Map<Class<? extends E>, List<EventSubscription<? super E>>> baked = new HashMap<>();
+    private final Map<Class<? extends E>, List<EventSubscription<? super E, ?>>> unbaked = new HashMap<>();
+    private final Map<Class<? extends E>, List<EventSubscription<? super E, ?>>> baked = new HashMap<>();
 
     private final Object lock = new Object();
 
@@ -69,10 +69,14 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
     }
 
     @Override
-    public <T extends E> @NotNull EventSubscription<T> subscribe(final @NotNull Class<T> event, final @NotNull EventConfig config, final @NotNull EventSubscriber<? super T> subscriber) {
-        final EventSubscription<T> subscription = new EventSubscriptionImpl<>(event, config, subscriber);
+    public <T extends E, R> @NotNull EventSubscription<T, R> subscribe(
+            final @NotNull Class<T> event,
+            final @NotNull EventConfig config,
+            final @NotNull EventSubscriber<? super T, R> subscriber
+    ) {
+        final EventSubscription<T, R> subscription = new EventSubscriptionImpl<>(event, config, subscriber);
         synchronized (this.lock) {
-            final List<EventSubscription<? super T>> subscriptions = yayGenerics(this.unbaked.computeIfAbsent(event, key -> new ArrayList<>()));
+            final List<EventSubscription<? super T, ?>> subscriptions = yayGenerics(this.unbaked.computeIfAbsent(event, key -> new ArrayList<>()));
             subscriptions.add(subscription);
             this.baked.clear();
         }
@@ -80,10 +84,10 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
     }
 
     @Override
-    public void unsubscribeIf(final @NotNull Predicate<EventSubscription<? super E>> predicate) {
+    public void unsubscribeIf(final @NotNull Predicate<EventSubscription<? super E, ?>> predicate) {
         synchronized (this.lock) {
             boolean removedAny = false;
-            for (final List<EventSubscription<? super E>> subscriptions : this.unbaked.values()) {
+            for (final List<EventSubscription<? super E, ?>> subscriptions : this.unbaked.values()) {
                 removedAny |= subscriptions.removeIf(predicate);
             }
             if (removedAny) {
@@ -93,14 +97,14 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
     }
 
     @Override
-    public @NotNull List<@NotNull EventSubscription<? super E>> subscriptions(final @NotNull Class<? extends E> event) {
+    public @NotNull List<@NotNull EventSubscription<? super E, ?>> subscriptions(final @NotNull Class<? extends E> event) {
         synchronized (this.lock) {
             return this.baked.computeIfAbsent(event, this::computeSubscriptions);
         }
     }
 
-    private List<EventSubscription<? super E>> computeSubscriptions(final Class<? extends E> event) {
-        final List<EventSubscription<? super E>> subscriptions = new ArrayList<>();
+    private List<EventSubscription<? super E, ?>> computeSubscriptions(final Class<? extends E> event) {
+        final List<EventSubscription<? super E, ?>> subscriptions = new ArrayList<>();
         final Collection<? extends Class<?>> types = this.classes.computeIfAbsent(event, this::findClasses);
         for (final Class<?> type : types) {
             subscriptions.addAll(this.unbaked.getOrDefault(type, Collections.emptyList()));
@@ -115,12 +119,12 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
         return classes;
     }
 
-    private class EventSubscriptionImpl<T extends E> implements EventSubscription<T> {
+    private class EventSubscriptionImpl<T extends E, R> implements EventSubscription<T, R> {
         private final Class<T> event;
         private final EventConfig config;
-        private final EventSubscriber<? super T> subscriber;
+        private final EventSubscriber<? super T, R> subscriber;
 
-        EventSubscriptionImpl(final Class<T> event, final EventConfig config, final EventSubscriber<? super T> subscriber) {
+        EventSubscriptionImpl(final Class<T> event, final EventConfig config, final EventSubscriber<? super T, R> subscriber) {
             this.event = event;
             this.config = config;
             this.subscriber = subscriber;
@@ -137,14 +141,14 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
         }
 
         @Override
-        public @NotNull EventSubscriber<? super T> subscriber() {
+        public @NotNull EventSubscriber<? super T, R> subscriber() {
             return this.subscriber;
         }
 
         @Override
         public void dispose() {
             synchronized (SimpleEventRegistry.this.lock) {
-                final @Nullable List<EventSubscription<? super T>> subscriptions = yayGenerics(SimpleEventRegistry.this.unbaked.get(this.event));
+                final @Nullable List<EventSubscription<? super T, ?>> subscriptions = yayGenerics(SimpleEventRegistry.this.unbaked.get(this.event));
                 if (subscriptions != null) {
                     subscriptions.remove(this);
                     SimpleEventRegistry.this.baked.clear();

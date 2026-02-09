@@ -24,8 +24,10 @@
 package gg.mylittleplanet.event.bus;
 
 import gg.mylittleplanet.event.EventSubscription;
+import gg.mylittleplanet.event.PendingRPC;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 
@@ -49,9 +51,7 @@ public interface EventBus<E> {
      *
      * @param event the event
      * @param order the order
-     * @return A CompletableFuture that completes when the event has been
-     * fully processed by all listeners. For RPC requests, this will complete
-     * when the response is received, or it times out.
+     * @return A CompletableFuture that completes once this event has been sent.
      */
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
     CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order);
@@ -71,7 +71,7 @@ public interface EventBus<E> {
          * @param <E>          the event type
          */
         <E> void eventExceptionCaught(final @NotNull EventBus<? super E> bus,
-                                      final @NotNull EventSubscription<? super E> subscription,
+                                      final @NotNull EventSubscription<? super E, ?> subscription,
                                       final @NotNull E event,
                                       final @NotNull Throwable throwable);
     }

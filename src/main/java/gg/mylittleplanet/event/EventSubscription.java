@@ -30,7 +30,7 @@ import org.jetbrains.annotations.NotNull;
  *
  * @param <E> the event type
  */
-public interface EventSubscription<E> {
+public interface EventSubscription<E, R> {
     /**
      * Gets the event type.
      *
@@ -50,7 +50,7 @@ public interface EventSubscription<E> {
      *
      * @return the subscriber
      */
-    @NotNull EventSubscriber<? super E> subscriber();
+    @NotNull EventSubscriber<? super E, R> subscriber();
 
     /**
      * Disposes this subscription.

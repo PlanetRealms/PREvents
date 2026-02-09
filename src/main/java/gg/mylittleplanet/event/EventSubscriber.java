@@ -33,7 +33,9 @@ import java.util.concurrent.CompletableFuture;
  * @param <E> the event type
  */
 @FunctionalInterface
-public interface EventSubscriber<E> {
-
-    @NotNull CompletableFuture<Void> onEvent(@NotNull E event);
+public interface EventSubscriber<E, R> {
+    /**
+     * @return A future that resolves to the response object R
+     */
+    @NotNull CompletableFuture<R> onEvent(@NotNull E event);
 }

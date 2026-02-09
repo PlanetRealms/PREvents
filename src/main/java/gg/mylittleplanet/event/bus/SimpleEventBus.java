@@ -23,16 +23,16 @@
  */
 package gg.mylittleplanet.event.bus;
 
-import gg.mylittleplanet.event.Cancellable;
-import gg.mylittleplanet.event.EventConfig;
-import gg.mylittleplanet.event.EventSubscription;
+import gg.mylittleplanet.event.*;
 import gg.mylittleplanet.event.registry.EventRegistry;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A simple implementation of an event bus.
@@ -59,14 +59,13 @@ public class SimpleEventBus<E> implements EventBus<E> {
     @Override
     public CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order) {
         @SuppressWarnings("unchecked") final Class<? extends E> type = (Class<? extends E>) event.getClass();
-        final List<EventSubscription<? super E>> subscriptions = this.registry.subscriptions(type);
+        final List<EventSubscription<? super E, ?>> subscriptions = this.registry.subscriptions(type);
 
         if (subscriptions.isEmpty())
-            return CompletableFuture.completedFuture(null);
+            return CompletableFuture.failedFuture(new IllegalStateException("No subscriber for " + event.getClass()));
 
-
-        final List<CompletableFuture<Void>> futures = new ArrayList<>();
-        for (final EventSubscription<? super E> subscription : subscriptions) {
+        final List<CompletableFuture<?>> futures = new ArrayList<>();
+        for (final EventSubscription<? super E, ?> subscription : subscriptions) {
             if (this.accepts(subscription, event, order)) {
                 try {
                     futures.add(subscription.subscriber().onEvent(event));
@@ -82,7 +81,7 @@ public class SimpleEventBus<E> implements EventBus<E> {
     }
 
     @SuppressWarnings("RedundantIfStatement")
-    protected boolean accepts(final EventSubscription<? super E> subscription, final E event, final OptionalInt order) {
+    protected boolean accepts(final EventSubscription<? super E, ?> subscription, final E event, final OptionalInt order) {
         final EventConfig config = subscription.config();
 
         if (config.exact()) {

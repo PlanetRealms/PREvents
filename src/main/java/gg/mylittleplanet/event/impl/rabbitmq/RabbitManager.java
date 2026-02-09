@@ -3,13 +3,17 @@ package gg.mylittleplanet.event.impl.rabbitmq;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
+import gg.mylittleplanet.event.PendingRPC;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -21,6 +25,8 @@ public final class RabbitManager {
     private Channel channel;
     private final ConnectionFactory factory;
     private final @Nullable Runnable shutdownCallback;
+    @Getter
+    private Channel rpcChannel;
 
     private final Set<Channel> channels = new HashSet<>();
 
@@ -44,6 +50,7 @@ public final class RabbitManager {
         try {
             this.connection = factory.newConnection();
             this.channel = this.createChannel();
+            this.rpcChannel = this.createChannel();
         } catch (IOException | TimeoutException e) {
             throw new RuntimeException("Failed to initialize RabbitMQ connection or channel", e);
         }
@@ -60,7 +67,6 @@ public final class RabbitManager {
         final Channel channel = this.connection.createChannel();
         this.channels.add(channel);
         channel.addShutdownListener(cause -> {
-            System.out.println(cause.getReason());
             if (shutdownCallback != null)
                 shutdownCallback.run();
         });

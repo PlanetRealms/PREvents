@@ -63,8 +63,8 @@ public interface EventRegistry<E> {
      * @param subscriber the subscriber
      * @param <T>        the event type
      */
-    default <T extends E> @NotNull EventSubscription<T> subscribe(final @NotNull Class<T> event,
-                                                                  final @NotNull EventSubscriber<? super T> subscriber) {
+    default <T extends E, R> @NotNull EventSubscription<T, R> subscribe(final @NotNull Class<T> event,
+                                                                        final @NotNull EventSubscriber<? super T, R> subscriber) {
         return this.subscribe(event, EventConfig.defaults(), subscriber);
     }
 
@@ -76,21 +76,21 @@ public interface EventRegistry<E> {
      * @param subscriber the subscriber
      * @param <T>        the event type
      */
-    <T extends E> EventSubscription<T> subscribe(final @NotNull Class<T> event,
-                                                 final @NotNull EventConfig config,
-                                                 final @NotNull EventSubscriber<? super T> subscriber);
+    <T extends E, R> @NotNull EventSubscription<T, R> subscribe(final @NotNull Class<T> event,
+                                                                final @NotNull EventConfig config,
+                                                                final @NotNull EventSubscriber<? super T, R> subscriber);
 
     /**
      * Removes subscriptions matching {@code predicate}.
      *
      * @param predicate the predicate used to determine which subscriptions to remove
      */
-    void unsubscribeIf(final @NotNull Predicate<EventSubscription<? super E>> predicate);
+    void unsubscribeIf(final @NotNull Predicate<EventSubscription<? super E, ?>> predicate);
 
     /**
      * Gets an unmodifiable list containing all subscriptions currently registered for events of type {@code event}.
      *
      * @return a list of all subscriptions for events of type {@code event}
      */
-    @NotNull List<@NotNull EventSubscription<? super E>> subscriptions(final @NotNull Class<? extends E> event);
+    @NotNull List<@NotNull EventSubscription<? super E, ?>> subscriptions(final @NotNull Class<? extends E> event);
 }

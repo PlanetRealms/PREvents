@@ -4,8 +4,11 @@ import com.google.gson.Gson;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Delivery;
+import gg.mylittleplanet.event.EventSubscription;
 import gg.mylittleplanet.event.bus.EventBus;
-import gg.mylittleplanet.event.impl.rabbitmq.rcp.RPCEvent;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEvent;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEventSubscriber;
+import gg.mylittleplanet.event.registry.EventRegistry;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -35,8 +38,10 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     @Getter
     private final @NotNull String instanceId;
 
+    private final @Nullable EventBus<? super E> localEventBus;
+
     /** Local event bus to dispatch received messages to */
-    private final @Nullable EventBus<E> localEventBus;
+    private final @Nullable EventRegistry<? super E> eventRegistry;
 
     /** Custom deserializers for specific event types */
     private final Map<String, Function<String, @Nullable E>> eventDeserializers = new HashMap<>();
@@ -51,20 +56,22 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * @param gson          Gson instance for (de)serialization
      * @param channel       RabbitMQ channel
      * @param instanceId    Unique instance identifier
-     * @param localEventBus Local bus to dispatch incoming events to (nullable if publish-only)
+     * @param eventRegistry Event registry to use and dispatch events (can be null if publish only)
      */
     public RabbitEventBus(
             final @NotNull String exchangeName,
             final @NotNull Gson gson,
             final @NotNull Channel channel,
             final @NotNull String instanceId,
-            final @Nullable EventBus<E> localEventBus
-    ) {
+            final @Nullable EventBus<? super E> localEventBus,
+            final @Nullable EventRegistry<? super E> eventRegistry
+            ) {
         this.exchangeName = exchangeName;
         this.gson = gson;
         this.channel = channel;
         this.instanceId = instanceId;
         this.localEventBus = localEventBus;
+        this.eventRegistry = eventRegistry;
     }
 
     /**
@@ -76,7 +83,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull Channel channel,
             final @NotNull String instanceId
     ) {
-        this(exchangeName, gson, channel, instanceId, null);
+        this(exchangeName, gson, channel, instanceId, null, null);
     }
 
     // ──────────────────────────────────────────────
@@ -257,7 +264,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         } else {
             // Fire-and-forget: dispatch to local event bus
             if (this.localEventBus != null) {
-                this.localEventBus.post(event, OptionalInt.empty());
+                this.localEventBus.post(event);
             }
             this.safeAck(deliveryTag);
         }
@@ -274,12 +281,31 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull String correlationId,
             final long deliveryTag
     ) {
-        // Default: just dispatch locally and ack
-        // Subclass or composition can override to produce a response
-        if (this.localEventBus != null) {
-            this.localEventBus.post(event, OptionalInt.empty());
+        final Class<? extends E> eventType = (Class<? extends E>) event.getClass();
+        final List<EventSubscription<? super E, ?>> subscriptions = (List<EventSubscription<? super E, ?>>)
+                ((EventRegistry) this.eventRegistry).subscriptions(eventType);
+        if (subscriptions.isEmpty()) {
+            this.safeNack(deliveryTag);
+            return;
         }
-        this.safeAck(deliveryTag);
+
+        final EventSubscription<E, RPCEventSubscriber<? super E>> subscription = (EventSubscription<E, RPCEventSubscriber<? super E>>) subscriptions.getFirst();
+        try {
+            subscription.subscriber().onEvent(event)
+                    .thenAccept(result -> {
+                        this.sendRpcResponse(result.getResponse(), replyTo, correlationId);
+                        this.safeAck(deliveryTag);
+                    })
+                    .exceptionally(ex -> {
+                        // TODO add proper error logging
+                        ex.printStackTrace();
+                        this.safeNack(deliveryTag);
+                        return null;
+                    });
+        } catch (Throwable e) {
+            e.printStackTrace();
+            this.safeNack(deliveryTag);
+        }
     }
 
     /**
@@ -362,22 +388,15 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     //  RPC Bookkeeping
     // ──────────────────────────────────────────────
 
-    private static class PendingRPC<T> {
-        private final CompletableFuture<T> future;
-        private final Class<T> responseClass;
-
-        PendingRPC(CompletableFuture<T> future, Class<T> responseClass) {
-            this.future = future;
-            this.responseClass = responseClass;
-        }
+    private record PendingRPC<T>(CompletableFuture<T> future, Class<T> responseClass) {
 
         @SuppressWarnings("unchecked")
-        void complete(Object result) {
-            future.complete((T) result);
-        }
+            void complete(Object result) {
+                future.complete((T) result);
+            }
 
-        void completeExceptionally(Throwable ex) {
-            future.completeExceptionally(ex);
+            void completeExceptionally(Throwable ex) {
+                future.completeExceptionally(ex);
+            }
         }
-    }
 }

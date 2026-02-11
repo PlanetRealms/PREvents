@@ -1,6 +1,6 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rcp.test;
+package gg.mylittleplanet.event.impl.rabbitmq.rpc.test;
 
-import gg.mylittleplanet.event.impl.rabbitmq.rcp.RPCEvent;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEvent;
 import org.jetbrains.annotations.NotNull;
 
 public class RPCTestEvent implements RPCEvent<String> {

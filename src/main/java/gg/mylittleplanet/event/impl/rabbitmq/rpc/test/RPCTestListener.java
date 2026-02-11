@@ -1,7 +1,7 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rcp.test;
+package gg.mylittleplanet.event.impl.rabbitmq.rpc.test;
 
-import gg.mylittleplanet.event.impl.rabbitmq.rcp.RPCEventSubscriber;
-import gg.mylittleplanet.event.impl.rabbitmq.rcp.RPCResponse;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEventSubscriber;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCResponse;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;

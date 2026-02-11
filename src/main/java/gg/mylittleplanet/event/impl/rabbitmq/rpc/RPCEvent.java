@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rcp;
+package gg.mylittleplanet.event.impl.rabbitmq.rpc;
 
 import gg.mylittleplanet.event.impl.rabbitmq.RabbitEvent;
 import org.jetbrains.annotations.NotNull;

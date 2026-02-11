@@ -21,10 +21,15 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package gg.mylittleplanet.event.impl.rabbitmq.rcp;
+package gg.mylittleplanet.event.impl.rabbitmq.rpc;
 
-import gg.mylittleplanet.event.EventSubscription;
+import gg.mylittleplanet.event.EventSubscriber;
+import org.jetbrains.annotations.NotNull;
 
-public interface RPCEventSubscription<E extends RPCEvent<R>, R>
-        extends EventSubscription<E, RPCEventSubscriber<? super E>> {
+import java.util.concurrent.CompletableFuture;
+
+@FunctionalInterface
+public interface RPCEventSubscriber<E extends RPCEvent<?>> extends EventSubscriber<E, CompletableFuture<RPCResponse<?>>> {
+
+    @NotNull CompletableFuture<RPCResponse<?>> onEvent(final @NotNull E event) throws Throwable;
 }

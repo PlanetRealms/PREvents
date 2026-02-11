@@ -25,37 +25,9 @@ package gg.mylittleplanet.event;
 
 import org.jetbrains.annotations.NotNull;
 
-/**
- * A subscription to an event.
- *
- * @param <E> the event type
- */
-public interface EventSubscription<E, R> {
-    /**
-     * Gets the event type.
-     *
-     * @return the event type
-     */
+public interface EventSubscription<E, S extends EventSubscriber<? super E, ?>> {
     @NotNull Class<E> event();
-
-    /**
-     * Gets the configuration.
-     *
-     * @return the configuration
-     */
     @NotNull EventConfig config();
-
-    /**
-     * Gets the subscriber.
-     *
-     * @return the subscriber
-     */
-    @NotNull EventSubscriber<? super E, R> subscriber();
-
-    /**
-     * Disposes this subscription.
-     *
-     * <p>The subscriber held by this subscription will no longer receive events.</p>
-     */
+    @NotNull S subscriber();
     void dispose();
 }

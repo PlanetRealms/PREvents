@@ -25,8 +25,6 @@ package gg.mylittleplanet.event;
 
 import org.jetbrains.annotations.NotNull;
 
-import java.util.concurrent.CompletableFuture;
-
 /**
  * A functional interface representing an object that can handle a given type of event.
  *
@@ -35,7 +33,10 @@ import java.util.concurrent.CompletableFuture;
 @FunctionalInterface
 public interface EventSubscriber<E, R> {
     /**
-     * @return A future that resolves to the response object R
+     * Invokes this event consumer.
+     *
+     * @param event the event
+     * @throws Throwable if an exception is thrown
      */
-    @NotNull CompletableFuture<R> onEvent(@NotNull E event);
+    R onEvent(final @NotNull E event) throws Throwable;
 }

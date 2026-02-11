@@ -1,26 +1,3 @@
-/*
- * This file is part of event, licensed under the MIT License.
- *
- * Copyright (c) 2021-2023 Seiama
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
 package gg.mylittleplanet.event.registry;
 
 import gg.mylittleplanet.event.EventConfig;
@@ -38,22 +15,16 @@ import java.util.function.Predicate;
  * @param <E> the base event type
  */
 public class SimpleEventRegistry<E> implements EventRegistry<E> {
-    private static final Comparator<EventSubscription<?, ?>> ORDER_COMPARATOR = Comparator.comparingInt(subscription -> subscription.config().order());
+
+    private static final Comparator<EventSubscription<?, ?>> ORDER_COMPARATOR =
+            Comparator.comparingInt(subscription -> subscription.config().order());
 
     private final Map<Class<? extends E>, Collection<? extends Class<?>>> classes = new HashMap<>();
-
     private final Map<Class<? extends E>, List<EventSubscription<? super E, ?>>> unbaked = new HashMap<>();
     private final Map<Class<? extends E>, List<EventSubscription<? super E, ?>>> baked = new HashMap<>();
-
     private final Object lock = new Object();
-
     private final Class<E> type;
 
-    /**
-     * Constructs a new {@code SimpleEventRegistry}.
-     *
-     * @param type the base event type
-     */
     public SimpleEventRegistry(final @NotNull Class<E> type) {
         this.type = type;
     }
@@ -69,18 +40,32 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
     }
 
     @Override
-    public <T extends E, R> @NotNull EventSubscription<T, R> subscribe(
+    public <T extends E> @NotNull EventSubscription<T, EventSubscriber<? super T, ?>> subscribe(
             final @NotNull Class<T> event,
             final @NotNull EventConfig config,
-            final @NotNull EventSubscriber<? super T, R> subscriber
-    ) {
-        final EventSubscription<T, R> subscription = new EventSubscriptionImpl<>(event, config, subscriber);
+            final @NotNull EventSubscriber<? super T, ?> subscriber) {
+
+        final SimpleEventSubscription<T> subscription =
+                new SimpleEventSubscription<>(event, config, subscriber, this::dispose);
+
         synchronized (this.lock) {
-            final List<EventSubscription<? super T, ?>> subscriptions = yayGenerics(this.unbaked.computeIfAbsent(event, key -> new ArrayList<>()));
+            final List<EventSubscription<? super T, ?>> subscriptions =
+                    yayGenerics(this.unbaked.computeIfAbsent(event, key -> new ArrayList<>()));
             subscriptions.add(subscription);
             this.baked.clear();
         }
         return subscription;
+    }
+
+    private <T extends E> void dispose(final SimpleEventSubscription<T> subscription) {
+        synchronized (this.lock) {
+            final @Nullable List<EventSubscription<? super T, ?>> subscriptions =
+                    yayGenerics(this.unbaked.get(subscription.event()));
+            if (subscriptions != null) {
+                subscriptions.remove(subscription);
+                this.baked.clear();
+            }
+        }
     }
 
     @Override
@@ -97,7 +82,8 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
     }
 
     @Override
-    public @NotNull List<@NotNull EventSubscription<? super E, ?>> subscriptions(final @NotNull Class<? extends E> event) {
+    public @NotNull List<@NotNull EventSubscription<? super E, ?>> subscriptions(
+            final @NotNull Class<? extends E> event) {
         synchronized (this.lock) {
             return this.baked.computeIfAbsent(event, this::computeSubscriptions);
         }
@@ -117,52 +103,5 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
         final Collection<? extends Class<?>> classes = Internals.ancestors(type);
         classes.removeIf(klass -> !this.type.isAssignableFrom(klass));
         return classes;
-    }
-
-    private class EventSubscriptionImpl<T extends E, R> implements EventSubscription<T, R> {
-        private final Class<T> event;
-        private final EventConfig config;
-        private final EventSubscriber<? super T, R> subscriber;
-
-        EventSubscriptionImpl(final Class<T> event, final EventConfig config, final EventSubscriber<? super T, R> subscriber) {
-            this.event = event;
-            this.config = config;
-            this.subscriber = subscriber;
-        }
-
-        @Override
-        public @NotNull Class<T> event() {
-            return this.event;
-        }
-
-        @Override
-        public @NotNull EventConfig config() {
-            return this.config;
-        }
-
-        @Override
-        public @NotNull EventSubscriber<? super T, R> subscriber() {
-            return this.subscriber;
-        }
-
-        @Override
-        public void dispose() {
-            synchronized (SimpleEventRegistry.this.lock) {
-                final @Nullable List<EventSubscription<? super T, ?>> subscriptions = yayGenerics(SimpleEventRegistry.this.unbaked.get(this.event));
-                if (subscriptions != null) {
-                    subscriptions.remove(this);
-                    SimpleEventRegistry.this.baked.clear();
-                }
-            }
-        }
-
-        @Override
-        public String toString() {
-            return new StringJoiner(", ", this.getClass().getSimpleName() + "[", "]")
-                    .add("event=" + this.event)
-                    .add("config=" + this.config)
-                    .add("subscriber=" + this.subscriber)
-                    .toString();
-        }
     }
 }

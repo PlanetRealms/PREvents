@@ -24,12 +24,9 @@
 package gg.mylittleplanet.event.bus;
 
 import gg.mylittleplanet.event.EventSubscription;
-import gg.mylittleplanet.event.PendingRPC;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Map;
 import java.util.OptionalInt;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * An event bus.
@@ -51,10 +48,9 @@ public interface EventBus<E> {
      *
      * @param event the event
      * @param order the order
-     * @return A CompletableFuture that completes once this event has been sent.
      */
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-    CompletableFuture<Void> post(final @NotNull E event, final @NotNull OptionalInt order);
+    void post(final @NotNull E event, final @NotNull OptionalInt order);
 
     /**
      * An event exception handler.

@@ -63,8 +63,9 @@ public interface EventRegistry<E> {
      * @param subscriber the subscriber
      * @param <T>        the event type
      */
-    default <T extends E, R> @NotNull EventSubscription<T, R> subscribe(final @NotNull Class<T> event,
-                                                                        final @NotNull EventSubscriber<? super T, R> subscriber) {
+    default <T extends E> @NotNull EventSubscription<T, EventSubscriber<? super T, ?>> subscribe(
+            final @NotNull Class<T> event,
+            final @NotNull EventSubscriber<? super T, ?> subscriber) {
         return this.subscribe(event, EventConfig.defaults(), subscriber);
     }
 
@@ -76,9 +77,10 @@ public interface EventRegistry<E> {
      * @param subscriber the subscriber
      * @param <T>        the event type
      */
-    <T extends E, R> @NotNull EventSubscription<T, R> subscribe(final @NotNull Class<T> event,
-                                                                final @NotNull EventConfig config,
-                                                                final @NotNull EventSubscriber<? super T, R> subscriber);
+    <T extends E> EventSubscription<T, EventSubscriber<? super T, ?>> subscribe(
+            final @NotNull Class<T> event,
+            final @NotNull EventConfig config,
+            final @NotNull EventSubscriber<? super T, ?> subscriber);
 
     /**
      * Removes subscriptions matching {@code predicate}.

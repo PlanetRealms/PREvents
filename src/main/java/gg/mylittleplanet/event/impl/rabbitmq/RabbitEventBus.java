@@ -38,9 +38,10 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     @Getter
     private final @NotNull String instanceId;
 
+    /** Local event bus to dispatch received messages to */
     private final @Nullable EventBus<? super E> localEventBus;
 
-    /** Local event bus to dispatch received messages to */
+    /** Event registry to get the RPC event registrations from */
     private final @Nullable EventRegistry<? super E> eventRegistry;
 
     /** Custom deserializers for specific event types */
@@ -56,6 +57,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * @param gson          Gson instance for (de)serialization
      * @param channel       RabbitMQ channel
      * @param instanceId    Unique instance identifier
+     * @param localEventBus Local event bus to use for dispatching events (can be null if publish only)
      * @param eventRegistry Event registry to use and dispatch events (can be null if publish only)
      */
     public RabbitEventBus(
@@ -86,10 +88,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         this(exchangeName, gson, channel, instanceId, null, null);
     }
 
-    // ──────────────────────────────────────────────
-    //  Deserializer Registration
-    // ──────────────────────────────────────────────
-
     /**
      * Registers a custom deserializer for a specific event type.
      */
@@ -99,10 +97,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     ) {
         this.eventDeserializers.put(eventId, deserializer);
     }
-
-    // ──────────────────────────────────────────────
-    //  Publishing — Fire & Forget
-    // ──────────────────────────────────────────────
 
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
@@ -166,10 +160,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         return future.orTimeout(15, TimeUnit.SECONDS);
     }
 
-    // ──────────────────────────────────────────────
-    //  Consuming — Incoming Messages
-    // ──────────────────────────────────────────────
-
     /**
      * Starts consuming messages from the specified queue AND sets up the
      * RPC reply consumer on the direct-reply-to pseudo-queue.
@@ -206,7 +196,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     private void handleIncomingMessage(
             final @NotNull Delivery delivery,
             final long deliveryTag
-    ) throws IOException {
+    ) {
         final Map<String, Object> headers = delivery.getProperties().getHeaders();
         if (headers == null) {
             this.safeNack(deliveryTag);
@@ -270,11 +260,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         }
     }
 
-    /**
-     * Override or inject a handler for RPC requests. Default implementation
-     * posts to the local bus and ACKs (no response sent — override for
-     * actual RPC handling on the responder side).
-     */
+    @SuppressWarnings("unchecked")
     protected void handleRpcRequest(
             final @NotNull E event,
             final @NotNull String replyTo,
@@ -308,10 +294,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         }
     }
 
-    /**
-     * Sends an RPC response back to the requester.
-     * Call this from your RPC handler implementation.
-     */
     protected void sendRpcResponse(
             final @Nullable Object result,
             final @NotNull String replyTo,
@@ -333,10 +315,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             e.printStackTrace();
         }
     }
-
-    // ──────────────────────────────────────────────
-    //  Internal Helpers
-    // ──────────────────────────────────────────────
 
     private void publishEvent(
             final @NotNull E event,
@@ -383,10 +361,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             e.printStackTrace();
         }
     }
-
-    // ──────────────────────────────────────────────
-    //  RPC Bookkeeping
-    // ──────────────────────────────────────────────
 
     private record PendingRPC<T>(CompletableFuture<T> future, Class<T> responseClass) {
 

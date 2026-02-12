@@ -8,6 +8,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -19,9 +21,13 @@ public final class RabbitManager {
     private Channel channel;
     private final ConnectionFactory factory;
     private final @Nullable Runnable shutdownCallback;
+    @Getter
+    private Channel rpcChannel;
+
+    private final Set<Channel> channels = new HashSet<>();
 
     /**
-     * Sets parameters and creates new channel and queue.
+     * Sets parameters for the RabbitMQ factory.
      */
     public RabbitManager(@NotNull String user,
                          @NotNull String password,
@@ -39,19 +45,29 @@ public final class RabbitManager {
     public void initializeConnection() {
         try {
             this.connection = factory.newConnection();
-            this.channel = connection.createChannel();
-
-            this.connection.addShutdownListener(cause -> {
-                if (shutdownCallback != null)
-                    shutdownCallback.run();
-            });
-            this.channel.addShutdownListener(cause -> {
-                if (shutdownCallback != null)
-                    shutdownCallback.run();
-            });
+            this.channel = this.createChannel();
+            this.rpcChannel = this.createChannel();
         } catch (IOException | TimeoutException e) {
             throw new RuntimeException("Failed to initialize RabbitMQ connection or channel", e);
         }
+    }
+
+    /**
+     * Create a channel and adds it to the channel pool.
+     * You don't need to close the channels yourself,
+     * just call the shutdown function of this manager.
+     * @return New channel instance
+     * @throws IOException
+     */
+    public @NotNull Channel createChannel() throws IOException {
+        final Channel channel = this.connection.createChannel();
+        this.channels.add(channel);
+        channel.addShutdownListener(cause -> {
+            if (shutdownCallback != null)
+                shutdownCallback.run();
+        });
+
+        return channel;
     }
 
     /**
@@ -88,8 +104,11 @@ public final class RabbitManager {
      * and set {@link ConnectionFactory} to null
      */
     public void shutdown() throws IOException, TimeoutException {
-        if (channel != null && channel.isOpen())
-            channel.close();
+        for (Channel channel : this.channels) {
+            if (channel != null && channel.isOpen())
+                channel.close();
+        }
+
         if (connection != null && connection.isOpen())
             connection.close();
     }

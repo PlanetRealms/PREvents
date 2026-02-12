@@ -3,161 +3,374 @@ package gg.mylittleplanet.event.impl.rabbitmq;
 import com.google.gson.Gson;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Delivery;
+import gg.mylittleplanet.event.EventSubscription;
 import gg.mylittleplanet.event.bus.EventBus;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEvent;
+import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEventSubscriber;
+import gg.mylittleplanet.event.registry.EventRegistry;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.OptionalInt;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Function;
 
 /**
- * An implementation of {@link EventBus} that uses RabbitMQ for event distribution.
- * <p>
- * Similar to a normal {@link EventBus} however, when an event is sent with {@link RabbitEventBus},
- * rather than looping through the subscribers, the event data is converted to JSON using GSON and then published
- * as a message to RabbitMQ. From there the event can be received on multiple servers (event buses).
- * <p>
- * Events are published to a specified RabbitMQ topic exchange and routed using routing keys:
- * <ul>
- *   <li>{@code broadcast} — delivered to all instances bound to {@code broadcast.#}</li>
- *   <li>{@code <instanceId>} — delivered only to a specific instance (e.g., {@code lobby1})</li>
- *   <li>{@code <groupName>} — delivered to all instances in a group (e.g., {@code lobby})</li>
- * </ul>
- * <p>
- * To prevent duplicate processing, each event bus instance has a unique identifier.
- * When publishing events, this identifier is included in the message headers as "x-source-instance".
- * Consumers should check this header and skip processing events that originated from their own instance.
+ * Unified RabbitMQ event bus supporting fire-and-forget publishing,
+ * targeted/group/broadcast routing, message consumption, and
+ * optional request/response (RPC) semantics.
  *
- * @param <E> The type of event that this bus handles and all of its subtypes
+ * @param <E> The base event type
  */
 public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     public static final String BROADCAST_KEY = "broadcast";
+    private static final String REPLY_TO = "amq.rabbitmq.reply-to";
 
     private final String exchangeName;
     private final Gson gson;
     private final Channel channel;
 
-    /**
-     * Unique identifier for this event bus instance.
-     * This is included in message headers to track the source of events.
-     */
     @Getter
     private final @NotNull String instanceId;
 
+    /** Local event bus to dispatch received messages to */
+    private final @Nullable EventBus<? super E> localEventBus;
+
+    /** Event registry to get the RPC event registrations from */
+    private final @Nullable EventRegistry<? super E> eventRegistry;
+
+    /** Custom deserializers for specific event types */
+    private final Map<String, Function<String, @Nullable E>> eventDeserializers = new HashMap<>();
+
+    /** Pending RPC requests keyed by correlation ID */
+    private final Map<String, PendingRPC<?>> pendingRequests = new ConcurrentHashMap<>();
+
     /**
-     * Creates a new RabbitMQ-backed event bus.
+     * Full constructor — supports both publishing and consuming.
      *
-     * @param exchangeName The name of the RabbitMQ exchange to publish events to
-     * @param gson         The Gson instance for serializing events to JSON
-     * @param channel      The RabbitMQ channel to use for publishing messages
-     * @param instanceId   A unique identifier for this event bus instance
+     * @param exchangeName  RabbitMQ exchange name
+     * @param gson          Gson instance for (de)serialization
+     * @param channel       RabbitMQ channel
+     * @param instanceId    Unique instance identifier
+     * @param localEventBus Local event bus to use for dispatching events (can be null if publish only)
+     * @param eventRegistry Event registry to use and dispatch events (can be null if publish only)
      */
-    public RabbitEventBus(final @NotNull String exchangeName,
-                          final @NotNull Gson gson,
-                          final @NotNull Channel channel,
-                          final @NotNull String instanceId) {
+    public RabbitEventBus(
+            final @NotNull String exchangeName,
+            final @NotNull Gson gson,
+            final @NotNull Channel channel,
+            final @NotNull String instanceId,
+            final @Nullable EventBus<? super E> localEventBus,
+            final @Nullable EventRegistry<? super E> eventRegistry
+            ) {
         this.exchangeName = exchangeName;
         this.gson = gson;
         this.channel = channel;
         this.instanceId = instanceId;
+        this.localEventBus = localEventBus;
+        this.eventRegistry = eventRegistry;
     }
 
     /**
-     * Posts an event to a specific target server.
-     * <p>
-     * The routing key is the target instance ID, so only that instance receives the message.
-     *
-     * @param event          The event to publish
-     * @param targetInstance The instance ID of the target server (e.g., "lobby1", "proxy")
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     * Publish-only constructor (no local consumption).
      */
-    public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
-        final Map<String, Object> headers = this.buildBaseHeaders(event);
-        headers.put("x-target-instance", targetInstance);
-        this.publishEvent(event, targetInstance, headers);
+    public RabbitEventBus(
+            final @NotNull String exchangeName,
+            final @NotNull Gson gson,
+            final @NotNull Channel channel,
+            final @NotNull String instanceId
+    ) {
+        this(exchangeName, gson, channel, instanceId, null, null);
     }
 
     /**
-     * Posts an event to a server group (e.g., all lobbies, all proxies).
-     * <p>
-     * The routing key is the group name, so all instances bound to that group receive the message.
-     *
-     * @param event     The event to publish
-     * @param groupName The name of the server group (e.g., "lobby", "proxy")
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
+     * Registers a custom deserializer for a specific event type.
      */
-    public void postToGroup(final @NotNull E event, final @NotNull String groupName) {
-        this.publishEvent(event, groupName, this.buildBaseHeaders(event));
+    public void registerEventDeserializer(
+            final @NotNull String eventId,
+            final @NotNull Function<@NotNull String, @Nullable E> deserializer
+    ) {
+        this.eventDeserializers.put(eventId, deserializer);
     }
 
-    /**
-     * Posts an event to the RabbitMQ exchange.
-     *
-     * @param event The event to publish
-     * @param order Optional ordering parameter (not used in RabbitMQ implementation but required by interface)
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
-     */
     @Override
     public void post(final @NotNull E event, final @NotNull OptionalInt order) {
         this.post(event);
     }
 
-    /**
-     * Posts an event to ALL servers (broadcast).
-     * <p>
-     * The routing key is {@link #BROADCAST_KEY} so all instances bound to {@link #BROADCAST_KEY BROADCAST_KEY.#} receive the message.
-     *
-     * @param event The event to publish
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
-     */
     @Override
     public void post(final @NotNull E event) {
-        this.publishEvent(event, BROADCAST_KEY, this.buildBaseHeaders(event));
+        this.publishEvent(event, BROADCAST_KEY, this.buildHeaders(event));
+    }
+
+    public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
+        final Map<String, Object> headers = this.buildHeaders(event);
+        headers.put("x-target-instance", targetInstance);
+        this.publishEvent(event, targetInstance, headers);
+    }
+
+    public void postToGroup(final @NotNull E event, final @NotNull String groupName) {
+        this.publishEvent(event, groupName, this.buildHeaders(event));
     }
 
     /**
-     * Builds the base headers that are included with every published message.
+     * Posts an event to a specific server and waits for a typed response.
+     * Requires {@link #startListening(String)} to have been called so the
+     * reply consumer is active.
      *
-     * @param event The event being published
-     * @return A mutable map containing the base headers
+     * @param event          The request event
+     * @param targetInstance The instance to send the request to
+     * @param <R>            The response type
+     * @return A CompletableFuture that completes with the response (15s timeout)
      */
-    private Map<String, Object> buildBaseHeaders(final @NotNull E event) {
+    public <R, G extends RabbitEvent & RPCEvent<R>> CompletableFuture<R> postAndWaitForResponse(
+            final @NotNull G event,
+            final @NotNull String targetInstance
+    ) {
+        final String correlationId = UUID.randomUUID().toString();
+        final CompletableFuture<R> future = new CompletableFuture<>();
+
+        this.pendingRequests.put(correlationId, new PendingRPC<>(future, event.getResponseType()));
+
+        final Map<String, Object> headers = this.buildHeaders(event);
+        headers.put("x-target-instance", targetInstance);
+
+        try {
+            this.channel.basicPublish(
+                    this.exchangeName,
+                    targetInstance,
+                    new AMQP.BasicProperties.Builder()
+                            .contentType("application/json")
+                            .headers(headers)
+                            .replyTo(REPLY_TO)
+                            .correlationId(correlationId)
+                            .build(),
+                    this.gson.toJson(event, event.getClass()).getBytes(StandardCharsets.UTF_8)
+            );
+        } catch (IOException e) {
+            this.pendingRequests.remove(correlationId);
+            future.completeExceptionally(e);
+        }
+
+        return future.orTimeout(15, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Starts consuming messages from the specified queue AND sets up the
+     * RPC reply consumer on the direct-reply-to pseudo-queue.
+     */
+    public void startListening(final @NotNull String queueName) throws IOException {
+        // RPC reply consumer (auto-ack)
+        this.channel.basicConsume(REPLY_TO, true, (tag, delivery) -> {
+            final String correlationId = delivery.getProperties().getCorrelationId();
+            final PendingRPC<?> pending = this.pendingRequests.remove(correlationId);
+            if (pending != null) {
+                try {
+                    final String json = new String(delivery.getBody(), StandardCharsets.UTF_8);
+                    final Object response = this.gson.fromJson(json, pending.responseClass);
+                    pending.complete(response);
+                } catch (Exception e) {
+                    pending.completeExceptionally(e);
+                }
+            }
+        }, tag -> {});
+
+        // Main event consumer (manual ack)
+        this.channel.basicConsume(queueName, false, (tag, delivery) -> {
+            final long deliveryTag = delivery.getEnvelope().getDeliveryTag();
+            try {
+                this.handleIncomingMessage(delivery, deliveryTag);
+            } catch (Exception e) {
+                System.err.println("Failed to process message " + deliveryTag);
+                e.printStackTrace();
+                this.safeNack(deliveryTag);
+            }
+        }, tag -> {});
+    }
+
+    private void handleIncomingMessage(
+            final @NotNull Delivery delivery,
+            final long deliveryTag
+    ) {
+        final Map<String, Object> headers = delivery.getProperties().getHeaders();
+        if (headers == null) {
+            this.safeNack(deliveryTag);
+            return;
+        }
+
+        // Skip self-originated broadcasts
+        final Object sourceInstance = headers.get("x-source-instance");
+        if (sourceInstance != null && this.instanceId.equals(sourceInstance.toString())) {
+            this.safeAck(deliveryTag);
+            return;
+        }
+
+        // Extract event type
+        final Object eventTypeObj = headers.get("x-event-type");
+        if (eventTypeObj == null || eventTypeObj.toString().isEmpty()) {
+            this.safeNack(deliveryTag);
+            return;
+        }
+
+        final String eventType = eventTypeObj.toString();
+        final String messageBody = new String(delivery.getBody(), StandardCharsets.UTF_8);
+
+        // Deserialize
+        final E event;
+        try {
+            if (this.eventDeserializers.containsKey(eventType)) {
+                event = this.eventDeserializers.get(eventType).apply(messageBody);
+                if (event == null) {
+                    this.safeNack(deliveryTag);
+                    return;
+                }
+            } else {
+                final Class<?> eventClass = Class.forName(eventType);
+                @SuppressWarnings("unchecked")
+                final E cast = (E) this.gson.fromJson(messageBody, eventClass);
+                event = cast;
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to deserialize event: " + eventType);
+            e.printStackTrace();
+            this.safeNack(deliveryTag);
+            return;
+        }
+
+        // Check if this is an RPC request that needs a response
+        final String replyTo = delivery.getProperties().getReplyTo();
+        final String correlationId = delivery.getProperties().getCorrelationId();
+        final boolean isRpcRequest = replyTo != null && correlationId != null;
+
+        if (isRpcRequest) {
+            // For RPC: post to local bus, get result, send response back
+            // You can implement this via a dedicated RPC handler interface:
+            this.handleRpcRequest(event, replyTo, correlationId, deliveryTag);
+        } else {
+            // Fire-and-forget: dispatch to local event bus
+            if (this.localEventBus != null) {
+                this.localEventBus.post(event);
+            }
+            this.safeAck(deliveryTag);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    protected void handleRpcRequest(
+            final @NotNull E event,
+            final @NotNull String replyTo,
+            final @NotNull String correlationId,
+            final long deliveryTag
+    ) {
+        final Class<? extends E> eventType = (Class<? extends E>) event.getClass();
+        final List<EventSubscription<? super E, ?>> subscriptions = (List<EventSubscription<? super E, ?>>)
+                ((EventRegistry) this.eventRegistry).subscriptions(eventType);
+        if (subscriptions.isEmpty()) {
+            this.safeNack(deliveryTag);
+            return;
+        }
+
+        final EventSubscription<E, RPCEventSubscriber<? super E>> subscription = (EventSubscription<E, RPCEventSubscriber<? super E>>) subscriptions.getFirst();
+        try {
+            subscription.subscriber().onEvent(event)
+                    .thenAccept(result -> {
+                        this.sendRpcResponse(result.getResponse(), replyTo, correlationId);
+                        this.safeAck(deliveryTag);
+                    })
+                    .exceptionally(ex -> {
+                        // TODO add proper error logging
+                        ex.printStackTrace();
+                        this.safeNack(deliveryTag);
+                        return null;
+                    });
+        } catch (Throwable e) {
+            e.printStackTrace();
+            this.safeNack(deliveryTag);
+        }
+    }
+
+    protected void sendRpcResponse(
+            final @Nullable Object result,
+            final @NotNull String replyTo,
+            final @NotNull String correlationId
+    ) {
+        if (result == null) return;
+        try {
+            final String json = this.gson.toJson(result);
+            this.channel.basicPublish(
+                    "",
+                    replyTo,
+                    new AMQP.BasicProperties.Builder()
+                            .correlationId(correlationId)
+                            .build(),
+                    json.getBytes(StandardCharsets.UTF_8)
+            );
+        } catch (IOException e) {
+            System.err.println("Failed to send RPC response");
+            e.printStackTrace();
+        }
+    }
+
+    private void publishEvent(
+            final @NotNull E event,
+            final @NotNull String routingKey,
+            final @NotNull Map<String, Object> headers
+    ) {
+        try {
+            final String json = this.gson.toJson(event, event.getClass());
+            this.channel.basicPublish(
+                    this.exchangeName,
+                    routingKey,
+                    new AMQP.BasicProperties.Builder()
+                            .contentType("application/json")
+                            .headers(headers)
+                            .build(),
+                    json.getBytes(StandardCharsets.UTF_8)
+            );
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to publish event", e);
+        }
+    }
+
+    private Map<String, Object> buildHeaders(final @NotNull RabbitEvent event) {
         final Map<String, Object> headers = new HashMap<>();
         headers.put("x-event-type", event.getEventId());
         headers.put("x-source-instance", this.instanceId);
         return headers;
     }
 
-    /**
-     * Common logic for publishing an event to the RabbitMQ exchange.
-     *
-     * @param event      The event to publish
-     * @param routingKey The routing key for message routing
-     * @param headers    The headers to include with the message
-     * @throws RuntimeException If there's an error publishing to RabbitMQ
-     */
-    private void publishEvent(final @NotNull E event,
-                              final @NotNull String routingKey,
-                              final @NotNull Map<String, Object> headers) {
-        final Class<?> eventClass = event.getClass();
-        final String json = this.gson.toJson(event, eventClass);
+    private void safeAck(final long deliveryTag) {
         try {
-            this.channel.basicPublish(
-                    exchangeName,
-                    routingKey,
-                    new AMQP.BasicProperties()
-                            .builder()
-                            .contentType("application/json")
-                            .headers(headers)
-                            .build(),
-                    json.getBytes(StandardCharsets.UTF_8)
-            );
-        } catch (final IOException e) {
-            throw new RuntimeException(e);
+            if (this.channel.isOpen()) this.channel.basicAck(deliveryTag, false);
+        } catch (IOException e) {
+            System.err.println("Failed to ACK message " + deliveryTag);
+            e.printStackTrace();
         }
     }
+
+    private void safeNack(final long deliveryTag) {
+        try {
+            if (this.channel.isOpen()) this.channel.basicNack(deliveryTag, false, false);
+        } catch (IOException e) {
+            System.err.println("Failed to NACK message " + deliveryTag);
+            e.printStackTrace();
+        }
+    }
+
+    private record PendingRPC<T>(CompletableFuture<T> future, Class<T> responseClass) {
+
+        @SuppressWarnings("unchecked")
+            void complete(Object result) {
+                future.complete((T) result);
+            }
+
+            void completeExceptionally(Throwable ex) {
+                future.completeExceptionally(ex);
+            }
+        }
 }

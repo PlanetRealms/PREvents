@@ -14,6 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
@@ -362,7 +363,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         }
     }
 
-    private record PendingRPC<T>(CompletableFuture<T> future, Class<T> responseClass) {
+    private record PendingRPC<T>(CompletableFuture<T> future, Type responseClass) {
 
         @SuppressWarnings("unchecked")
             void complete(Object result) {

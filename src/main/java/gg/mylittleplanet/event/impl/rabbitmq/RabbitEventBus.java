@@ -128,7 +128,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
      * @param <R>            The response type
      * @return A CompletableFuture that completes with the response (15s timeout)
      */
-    public <R, G extends RabbitEvent & RPCEvent<R>> CompletableFuture<R> postAndWaitForResponse(
+    public <R, G extends RabbitEvent & RPCEvent<R>> CompletableFuture<R> postToServerAndWaitForResponse(
             final @NotNull G event,
             final @NotNull String targetInstance
     ) {

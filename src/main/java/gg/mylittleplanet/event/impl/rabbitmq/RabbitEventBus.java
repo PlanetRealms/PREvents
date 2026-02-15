@@ -305,11 +305,15 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         try {
             subscription.subscriber().onEvent(event)
                     .thenAccept(result -> {
-                        if (result == null) return;
+                        if (result == null) {
+                            System.err.println("RPC handler returned null for event type: " + eventType.getName());
+                            return;
+                        }
                         this.sendRpcResponse(result.getResponse(), replyTo, correlationId);
                         this.safeAck(deliveryTag);
                     })
                     .exceptionally(ex -> {
+                        System.err.println("Failed to handle rpc request: " + correlationId);
                         ex.printStackTrace();
                         this.safeNack(deliveryTag);
                         return null;

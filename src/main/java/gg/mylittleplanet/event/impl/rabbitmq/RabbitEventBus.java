@@ -119,19 +119,44 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         this.publishEvent(event, groupName, this.buildHeaders(event));
     }
 
+
+    /**
+     * Posts an event to a specific server and waits for a typed response.
+     * Uses a default timeout of 15 seconds.
+     * Requires {@link #startListening(String)} to have been called so the
+     * reply consumer is active.
+     *
+     * @param <R>            The response type
+     * @param <G>            The event type (must implement RPCEvent)
+     * @param event          The request event
+     * @param targetInstance The instance to send the request to
+     * @return A CompletableFuture that completes with the response or an exception if the request fails or times out
+     * @see #postToServerAndWaitForResponse(RabbitEvent, String, int)
+     */
+    public <R, G extends RabbitEvent & RPCEvent<R>> CompletableFuture<R> postToServerAndWaitForResponse(
+            final @NotNull G event,
+            final @NotNull String targetInstance
+    ) {
+        return this.postToServerAndWaitForResponse(event, targetInstance, 10_000);
+    }
+
     /**
      * Posts an event to a specific server and waits for a typed response.
      * Requires {@link #startListening(String)} to have been called so the
      * reply consumer is active.
      *
+     * @param <R>            The response type
+     * @param <G>            The event type (must implement RPCEvent)
      * @param event          The request event
      * @param targetInstance The instance to send the request to
-     * @param <R>            The response type
-     * @return A CompletableFuture that completes with the response (15s timeout)
+     * @param timeoutMillis Timeout in milliseconds for the response
+
+     * @return A CompletableFuture that completes with the response or an exception if the request fails or times out
      */
     public <R, G extends RabbitEvent & RPCEvent<R>> CompletableFuture<R> postToServerAndWaitForResponse(
             final @NotNull G event,
-            final @NotNull String targetInstance
+            final @NotNull String targetInstance,
+            final int timeoutMillis
     ) {
         final String correlationId = UUID.randomUUID().toString();
         final CompletableFuture<R> future = new CompletableFuture<>();
@@ -158,7 +183,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             future.completeExceptionally(e);
         }
 
-        return future.orTimeout(15, TimeUnit.SECONDS);
+        return future.orTimeout(timeoutMillis, TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -280,16 +305,17 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         try {
             subscription.subscriber().onEvent(event)
                     .thenAccept(result -> {
+                        if (result == null) return;
                         this.sendRpcResponse(result.getResponse(), replyTo, correlationId);
                         this.safeAck(deliveryTag);
                     })
                     .exceptionally(ex -> {
-                        // TODO add proper error logging
                         ex.printStackTrace();
                         this.safeNack(deliveryTag);
                         return null;
                     });
         } catch (Throwable e) {
+            System.err.println("Failed to handle RPC request for event type: " + eventType.getName());
             e.printStackTrace();
             this.safeNack(deliveryTag);
         }
@@ -300,7 +326,6 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull String replyTo,
             final @NotNull String correlationId
     ) {
-        if (result == null) return;
         try {
             final String json = this.gson.toJson(result);
             this.channel.basicPublish(

@@ -25,6 +25,7 @@ This project provides a robust and flexible event-driven framework for Java appl
 *   **Loop Prevention:** Each event bus instance has a unique identifier that prevents processing events sent by the same instance, avoiding feedback loops in distributed systems.
 *   **Message Consumption:** The `RabbitListener` listens to a queue, deserializes JSON messages back into event objects, and posts them to a local `EventBus`.
 *   **Flexible Routing:** Use the `@RoutingKey` annotation on your event classes to specify a custom routing key, or let the system generate one automatically from the event's class name (e.g., "UserCreatedEvent" becomes "user.created.event").
+*   **RPC Support:** You can also create Remote Procedure Calls, to perform code on another service or application, and wait for a response.
 
 ## Dependencies & Installation
 Before using the library, please take note of its dependencies.
@@ -103,12 +104,15 @@ implementation 'com.google.code.gson:gson:2.13.1'
     Gson gson = new Gson(); // You provide this instance
     Channel channel = ... // Your RabbitMQ channel
     String instanceId = "server-1"; // Unique identifier for this server/instance
+    EventBus<Event> localEventBus = ... // Your local event bus
+    EventRegistry<Event> eventRegistry = ... // Your event registry containing subscriptions
     RabbitEventBus<RabbitEvent> rabbitEventBus = new RabbitEventBus<>(
         exchangeName,
         gson, 
         channel,
         instanceId,
-        RabbitEvent.class
+        localEventBus,
+        eventRegistry
     );
     ```
 
@@ -118,16 +122,21 @@ implementation 'com.google.code.gson:gson:2.13.1'
     rabbitEventBus.post(new MyRabbitEvent(), OptionalInt.empty());
     ```
 
-4. **Set up the Listener**
-   On any application (including the sender), set up the `RabbitListener` to consume messages and post them to a local `EventBus`. The listener will automatically filter out events that originated from the same instance.
+4. **Remote Procedure Calls**
+   For RPCs, you need to implement the `RPCEvent` interface. It has a generic value to describe its return type.
+   You also need to implement getResponseType(), which is the Type of the return class.
+
+   For listening to RPCs, you'll need to use the `RPCEventSubscriber` interface.
+   It requires you to use a wrapper class called `RPCResponse`. An example is provided below.
 
     ```java
-    // Assumes a localEventBus is configured as shown in the core example
-    RabbitListener<Event> listener = new RabbitListener<>(
-        channel, 
-        gson, 
-        localEventBus,
-        instanceId  // Same instanceId used in the RabbitEventBus
-    );
-    listener.startListening("my_queue"); // Start listening on your queue
+    @Override
+    public @NotNull CompletableFuture<RPCResponse<?>> onEventInternal(@NotNull MyRPCEvent event) {
+        return CompletableFuture.completedFuture(RPCResponse.forEvent(event, true));
+    }
+    ```
+
+    To publish an RPC, you need to use the appropiate method.
+    ```java
+    rabbitEventBus.postToServerAndWaitForResponse(new MyRabbitEvent(), OptionalInt.empty());
     ```

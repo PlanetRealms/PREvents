@@ -21,8 +21,6 @@ public final class RabbitManager {
     private Channel channel;
     private final ConnectionFactory factory;
     private final @Nullable Runnable shutdownCallback;
-    @Getter
-    private Channel rpcChannel;
 
     private final Set<Channel> channels = new HashSet<>();
 
@@ -46,7 +44,6 @@ public final class RabbitManager {
         try {
             this.connection = factory.newConnection();
             this.channel = this.createChannel();
-            this.rpcChannel = this.createChannel();
         } catch (IOException | TimeoutException e) {
             throw new RuntimeException("Failed to initialize RabbitMQ connection or channel", e);
         }

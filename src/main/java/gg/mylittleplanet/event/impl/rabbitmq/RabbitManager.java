@@ -90,8 +90,9 @@ public final class RabbitManager {
                                              long timeToLive,
                                              @NotNull String @NotNull ... routingKeys) {
         try {
-            final Map<String, Object> args = new HashMap<>();
-            args.put("x-message-ttl", timeToLive);
+            final Map<String, Object> args = Map.of(
+                    "x-message-ttl", timeToLive
+            );
 
             channel.exchangeDeclare(exchangeName, "topic", false, true, null);
             channel.queueDeclare(queueName, false, true, true, args);

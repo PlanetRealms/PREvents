@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
@@ -80,14 +81,20 @@ public final class RabbitManager {
      *
      * @param queueName    The name of the queue to declare
      * @param exchangeName The name of the exchange to declare and bind to
+     * @param timeToLive   How long should the message be retained for?
      * @param routingKeys  The routing keys to bind the queue with
      */
     public void declareAndBindEphemeralQueue(@NotNull String queueName,
                                              @NotNull String exchangeName,
+                                             long timeToLive,
                                              @NotNull String @NotNull ... routingKeys) {
         try {
+            final Map<String, Object> args = Map.of(
+                    "x-message-ttl", timeToLive
+            );
+
             channel.exchangeDeclare(exchangeName, "topic", false, true, null);
-            channel.queueDeclare(queueName, false, true, true, null);
+            channel.queueDeclare(queueName, false, true, true, args);
 
             for (final String routingKey : routingKeys)
                 channel.queueBind(queueName, exchangeName, routingKey);

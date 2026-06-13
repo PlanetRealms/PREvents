@@ -1,6 +1,6 @@
-package gg.mylittleplanet.event.bus;
+package com.planetrealms.event.bus;
 
-import gg.mylittleplanet.event.EventSubscription;
+import com.planetrealms.event.EventSubscription;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.OptionalInt;

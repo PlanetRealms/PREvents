@@ -1,14 +1,14 @@
-package gg.mylittleplanet.event.impl.rabbitmq;
+package com.planetrealms.event.impl.rabbitmq;
 
 import com.google.gson.Gson;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Delivery;
-import gg.mylittleplanet.event.EventSubscription;
-import gg.mylittleplanet.event.bus.EventBus;
-import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEvent;
-import gg.mylittleplanet.event.impl.rabbitmq.rpc.RPCEventSubscriber;
-import gg.mylittleplanet.event.registry.EventRegistry;
+import com.planetrealms.event.EventSubscription;
+import com.planetrealms.event.bus.EventBus;
+import com.planetrealms.event.impl.rabbitmq.rpc.RPCEvent;
+import com.planetrealms.event.impl.rabbitmq.rpc.RPCEventSubscriber;
+import com.planetrealms.event.registry.EventRegistry;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;

@@ -1,6 +1,6 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rpc;
+package com.planetrealms.event.impl.rabbitmq.rpc;
 
-import gg.mylittleplanet.event.EventSubscriber;
+import com.planetrealms.event.EventSubscriber;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.concurrent.CompletableFuture;

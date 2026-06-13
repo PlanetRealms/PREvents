@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.impl.rabbitmq;
+package com.planetrealms.event.impl.rabbitmq;
 
 import org.jetbrains.annotations.NotNull;
 

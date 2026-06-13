@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rpc;
+package com.planetrealms.event.impl.rabbitmq.rpc;
 
 import lombok.AccessLevel;
 import lombok.Getter;

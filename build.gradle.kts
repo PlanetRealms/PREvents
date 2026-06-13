@@ -5,7 +5,7 @@ plugins {
     `java-library`
 }
 
-group = "gg.mylittleplanet"
+group = "com.planetrealms"
 version = "0.1-SNAPSHOT"
 
 repositories {

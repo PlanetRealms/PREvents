@@ -1,9 +1,9 @@
-package gg.mylittleplanet.event.bus;
+package com.planetrealms.event.bus;
 
-import gg.mylittleplanet.event.Cancellable;
-import gg.mylittleplanet.event.EventConfig;
-import gg.mylittleplanet.event.EventSubscription;
-import gg.mylittleplanet.event.registry.EventRegistry;
+import com.planetrealms.event.Cancellable;
+import com.planetrealms.event.EventConfig;
+import com.planetrealms.event.EventSubscription;
+import com.planetrealms.event.registry.EventRegistry;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;

@@ -1,2 +1,2 @@
-rootProject.name = "MLPEvents"
+rootProject.name = "PREvents"
 

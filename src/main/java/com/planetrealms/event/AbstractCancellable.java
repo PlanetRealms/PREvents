@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event;
+package com.planetrealms.event;
 
 /**
  * An abstract implementation of something that can be cancelled.

@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.impl.rabbitmq;
+package com.planetrealms.event.impl.rabbitmq;
 
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;

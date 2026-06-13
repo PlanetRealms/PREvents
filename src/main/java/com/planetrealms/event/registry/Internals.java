@@ -1,4 +1,4 @@
-package gg.mylittleplanet.event.registry;
+package com.planetrealms.event.registry;
 
 import org.jetbrains.annotations.NotNull;
 

@@ -1,8 +1,8 @@
-package gg.mylittleplanet.event.registry;
+package com.planetrealms.event.registry;
 
-import gg.mylittleplanet.event.EventConfig;
-import gg.mylittleplanet.event.EventSubscriber;
-import gg.mylittleplanet.event.EventSubscription;
+import com.planetrealms.event.EventConfig;
+import com.planetrealms.event.EventSubscriber;
+import com.planetrealms.event.EventSubscription;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 

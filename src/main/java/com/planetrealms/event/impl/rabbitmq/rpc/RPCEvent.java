@@ -1,6 +1,6 @@
-package gg.mylittleplanet.event.impl.rabbitmq.rpc;
+package com.planetrealms.event.impl.rabbitmq.rpc;
 
-import gg.mylittleplanet.event.impl.rabbitmq.RabbitEvent;
+import com.planetrealms.event.impl.rabbitmq.RabbitEvent;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Type;

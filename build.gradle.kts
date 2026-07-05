@@ -14,7 +14,7 @@ repositories {
 
 dependencies {
     api("com.rabbitmq:amqp-client:5.25.0")
-    compileOnly("com.google.code.gson:gson:2.13.1")
+    implementation("com.google.code.gson:gson:2.13.1")
     implementation("org.jetbrains:annotations:26.0.2")
 }
 

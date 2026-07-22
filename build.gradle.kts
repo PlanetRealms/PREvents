@@ -1,6 +1,6 @@
 plugins {
     id("java")
-    id("io.freefair.lombok") version "8.4"
+    id("io.freefair.lombok") version "9.5.0"
     `maven-publish`
     `java-library`
 }
@@ -13,9 +13,9 @@ repositories {
 }
 
 dependencies {
-    api("com.rabbitmq:amqp-client:5.25.0")
-    implementation("com.google.code.gson:gson:2.13.1")
-    implementation("org.jetbrains:annotations:26.0.2")
+    implementation("com.rabbitmq:amqp-client:5.34.0")
+    implementation("com.google.code.gson:gson:2.14.0")
+    implementation("org.jetbrains:annotations:26.1.0")
 }
 
 tasks.test {

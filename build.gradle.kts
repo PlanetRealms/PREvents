@@ -13,9 +13,9 @@ repositories {
 }
 
 dependencies {
-    implementation("com.rabbitmq:amqp-client:5.34.0")
-    implementation("com.google.code.gson:gson:2.14.0")
-    implementation("org.jetbrains:annotations:26.1.0")
+    api("com.rabbitmq:amqp-client:5.34.0")
+    api("com.google.code.gson:gson:2.14.0")
+    api("org.jetbrains:annotations:26.1.0")
 }
 
 tasks.test {

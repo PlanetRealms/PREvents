@@ -15,13 +15,6 @@ pluginManagement {
         gradlePluginPortal()
         mavenCentral()
     }
-
-    resolutionStrategy {
-        eachPlugin {
-            if (requested.id.id == "com.planetrealms.java-conventions")
-                useModule("com.planetrealms:pr-java-conventions:${requested.version}")
-        }
-    }
 }
 
 rootProject.name = "PREvents"

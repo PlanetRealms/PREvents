@@ -1,5 +1,6 @@
 plugins {
     id("java")
+    id("com.planetrealms.java-conventions") version "1.0.0"
     id("io.freefair.lombok") version "9.5.0"
     `maven-publish`
     `java-library`

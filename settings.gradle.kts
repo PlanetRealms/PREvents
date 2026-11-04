@@ -1,2 +1,2 @@
-rootProject.name = "PRCommunication"
+rootProject.name = "PREvents"
 

@@ -13,6 +13,7 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
 import com.rabbitmq.client.Delivery;
 import com.rabbitmq.client.Envelope;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -227,7 +228,7 @@ class RabbitMessageBusTest {
         }
 
         @Override
-        public Type getResponseType() {
+        public @NotNull Type getResponseType() {
             return String.class;
         }
     }

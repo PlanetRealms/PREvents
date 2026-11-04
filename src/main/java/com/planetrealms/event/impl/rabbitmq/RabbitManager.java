@@ -4,8 +4,9 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import lombok.Getter;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.UnknownNullability;
 
 import java.io.IOException;
 import java.util.HashSet;
@@ -16,9 +17,12 @@ import java.util.concurrent.TimeoutException;
 /**
  * Manages RabbitMQ connections, channels, and queues.
  */
+@NotNullByDefault
 public final class RabbitManager {
+    @UnknownNullability
     private Connection connection;
     @Getter
+    @UnknownNullability
     private Channel channel;
     private final ConnectionFactory factory;
     private final @Nullable Runnable shutdownCallback;
@@ -28,10 +32,10 @@ public final class RabbitManager {
     /**
      * Sets parameters for the RabbitMQ factory.
      */
-    public RabbitManager(@NotNull String user,
-                         @NotNull String password,
-                         @NotNull String ip,
-                         @NotNull Integer port,
+    public RabbitManager(String user,
+                         String password,
+                         String ip,
+                         Integer port,
                          @Nullable Runnable shutdownCallback) {
         this.shutdownCallback = shutdownCallback;
         this.factory = new ConnectionFactory();
@@ -54,13 +58,14 @@ public final class RabbitManager {
      * Create a channel and adds it to the channel pool.
      * You don't need to close the channels yourself,
      * just call the shutdown function of this manager.
+     *
      * @return New channel instance
-     * @throws IOException
+     * @throws IOException when the channel could not be created
      */
-    public @NotNull Channel createChannel() throws IOException {
+    public Channel createChannel() throws IOException {
         final Channel channel = this.connection.createChannel();
         this.channels.add(channel);
-        channel.addShutdownListener(cause -> {
+        channel.addShutdownListener(_ -> {
             if (shutdownCallback != null)
                 shutdownCallback.run();
         });
@@ -84,10 +89,10 @@ public final class RabbitManager {
      * @param timeToLive   How long should the message be retained for?
      * @param routingKeys  The routing keys to bind the queue with
      */
-    public void declareAndBindEphemeralQueue(@NotNull String queueName,
-                                             @NotNull String exchangeName,
+    public void declareAndBindEphemeralQueue(String queueName,
+                                             String exchangeName,
                                              long timeToLive,
-                                             @NotNull String @NotNull ... routingKeys) {
+                                             String... routingKeys) {
         try {
             final Map<String, Object> args = Map.of(
                     "x-message-ttl", timeToLive
@@ -109,7 +114,7 @@ public final class RabbitManager {
      */
     public void shutdown() throws IOException, TimeoutException {
         for (Channel channel : this.channels) {
-            if (channel != null && channel.isOpen())
+            if (channel.isOpen())
                 channel.close();
         }
 

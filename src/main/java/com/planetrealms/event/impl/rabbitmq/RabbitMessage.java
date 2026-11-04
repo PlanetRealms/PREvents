@@ -1,17 +1,18 @@
 package com.planetrealms.event.impl.rabbitmq;
 
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 
 /**
  * A message transported through RabbitMQ.
  *
  * Application-specific direction and origin validation belongs to the consuming protocol.
  */
+@NotNullByDefault
 public interface RabbitMessage {
 
-    @NotNull String getOriginInstanceId();
+    String getOriginInstanceId();
 
-    default @NotNull String getMessageType() {
+    default String getMessageType() {
         return this.getClass().getName();
     }
 }

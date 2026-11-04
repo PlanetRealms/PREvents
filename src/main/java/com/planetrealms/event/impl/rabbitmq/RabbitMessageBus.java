@@ -9,7 +9,7 @@ import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Delivery;
 import lombok.Getter;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -32,6 +32,7 @@ import java.util.function.Function;
  * It is not an in-process EventBus: use EventBus for local dispatch, and this class
  * for transport. Application routing rules should be enforced by a typed facade.
  */
+@NotNullByDefault
 public final class RabbitMessageBus<E extends RabbitMessage> {
 
     public static final String BROADCAST_KEY = "broadcast";
@@ -51,11 +52,11 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
     private final Map<String, PendingRequest<?>> pendingRequests = new ConcurrentHashMap<>();
 
     public RabbitMessageBus(
-            final @NotNull Class<E> messageType,
-            final @NotNull String exchangeName,
-            final @NotNull Gson gson,
-            final @NotNull Channel channel,
-            final @NotNull String instanceId,
+            final Class<E> messageType,
+            final String exchangeName,
+            final Gson gson,
+            final Channel channel,
+            final String instanceId,
             final @Nullable EventBus<? super E> notificationBus
     ) {
         this.messageType = Objects.requireNonNull(messageType);
@@ -67,19 +68,19 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
     }
 
     public RabbitMessageBus(
-            final @NotNull Class<E> messageType,
-            final @NotNull String exchangeName,
-            final @NotNull Gson gson,
-            final @NotNull Channel channel,
-            final @NotNull String instanceId
+            final Class<E> messageType,
+            final String exchangeName,
+            final Gson gson,
+            final Channel channel,
+            final String instanceId
     ) {
         this(messageType, exchangeName, gson, channel, instanceId, null);
     }
 
     /** Registers a custom decoder for the stable wire message type. */
     public void registerDeserializer(
-            final @NotNull String messageId,
-            final @NotNull Function<String, ? extends E> deserializer
+            final String messageId,
+            final Function<String, ? extends E> deserializer
     ) {
         if (this.deserializers.putIfAbsent(messageId, deserializer) != null) {
             throw new IllegalStateException("Deserializer already registered: " + messageId);
@@ -91,8 +92,8 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
      * Matching is exact, to avoid accidentally handling a request with the wrong contract.
      */
     public <R, Q extends RPCRequest<R>> void registerRequestHandler(
-            final @NotNull Class<Q> requestType,
-            final @NotNull RPCRequestHandler<Q, R> handler
+            final Class<Q> requestType,
+            final RPCRequestHandler<Q, R> handler
     ) {
         if (!this.messageType.isAssignableFrom(requestType)) {
             throw new IllegalArgumentException("Request is not a " + this.messageType.getName());
@@ -103,19 +104,19 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
     }
 
     /** Broadcast a notification to all instances bound to this exchange. */
-    public void broadcast(final @NotNull E notification) {
+    public void broadcast(final E notification) {
         this.requireNotification(notification);
         this.publish(notification, BROADCAST_KEY, null);
     }
 
     /** Send one notification to a specific instance. */
-    public void send(final @NotNull E notification, final @NotNull String targetInstance) {
+    public void send(final E notification, final String targetInstance) {
         this.requireNotification(notification);
         this.publish(notification, targetInstance, targetInstance);
     }
 
     /** Send a notification to a routing group. Requests cannot target groups. */
-    public void sendToGroup(final @NotNull E notification, final @NotNull String groupName) {
+    public void sendToGroup(final E notification, final String groupName) {
         this.requireNotification(notification);
         this.publish(notification, groupName, null);
     }
@@ -124,16 +125,16 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
      * Send a request to exactly one instance and await its typed response.
      * Timeout and cancellation remove the pending request from memory.
      */
-    public <R> @NotNull CompletableFuture<R> request(
-            final @NotNull RPCRequest<R> request,
-            final @NotNull String targetInstance
+    public <R> CompletableFuture<R> request(
+            final RPCRequest<R> request,
+            final String targetInstance
     ) {
         return this.request(request, targetInstance, DEFAULT_TIMEOUT_MILLIS);
     }
 
-    public <R> @NotNull CompletableFuture<R> request(
-            final @NotNull RPCRequest<R> request,
-            final @NotNull String targetInstance,
+    public <R> CompletableFuture<R> request(
+            final RPCRequest<R> request,
+            final String targetInstance,
             final int timeoutMillis
     ) {
         if (!this.messageType.isInstance(request)) {
@@ -149,7 +150,7 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
         final Map<String, Object> headers = this.headers(request, targetInstance);
 
         this.pendingRequests.put(correlationId, pending);
-        result.whenComplete((response, failure) -> this.pendingRequests.remove(correlationId, pending));
+        result.whenComplete((_, _) -> this.pendingRequests.remove(correlationId, pending));
 
         try {
             final byte[] json = this.gson.toJson(request, request.getClass()).getBytes(StandardCharsets.UTF_8);
@@ -172,10 +173,10 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
     }
 
     /** Start the message and direct-reply-to consumers on this channel. */
-    public void startListening(final @NotNull String queueName) throws IOException {
+    public void startListening(final String queueName) throws IOException {
         synchronized (this.channel) {
-            this.channel.basicConsume(REPLY_TO, true, (tag, delivery) -> this.acceptReply(delivery), tag -> { });
-            this.channel.basicConsume(queueName, false, (tag, delivery) -> {
+            this.channel.basicConsume(REPLY_TO, true, (_, delivery) -> this.acceptReply(delivery), _ -> { });
+            this.channel.basicConsume(queueName, false, (_, delivery) -> {
                 final long deliveryTag = delivery.getEnvelope().getDeliveryTag();
                 try {
                     this.acceptMessage(delivery, deliveryTag);
@@ -184,7 +185,7 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
                     error.printStackTrace();
                     this.nack(deliveryTag);
                 }
-            }, tag -> { });
+            }, _ -> { });
         }
     }
 
@@ -241,7 +242,7 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
                 }
                 message = this.messageType.cast(this.gson.fromJson(json, clazz));
             }
-            if (message == null || !this.messageType.isInstance(message)) {
+            if (!this.messageType.isInstance(message)) {
                 throw new IllegalArgumentException("Deserializer returned unexpected message type: " + id);
             }
         } catch (Throwable error) {

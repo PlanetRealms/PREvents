@@ -13,7 +13,8 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
 import com.rabbitmq.client.Delivery;
 import com.rabbitmq.client.Envelope;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.UnknownNullability;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -32,11 +33,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+@NotNullByDefault
 class RabbitMessageBusTest {
     private final Gson gson = new Gson();
     private Channel channel;
     private RabbitMessageBus<RabbitMessage> bus;
+    @UnknownNullability
     private DeliverCallback mainConsumer;
+    @UnknownNullability
     private DeliverCallback replyConsumer;
     private AtomicInteger notifications;
 
@@ -45,8 +49,12 @@ class RabbitMessageBusTest {
         this.channel = mock(Channel.class);
         this.notifications = new AtomicInteger();
         when(channel.isOpen()).thenReturn(true);
-        when(channel.basicConsume(anyString(), anyBoolean(), any(DeliverCallback.class),
-                any(CancelCallback.class))).thenAnswer(call -> {
+        when(channel.basicConsume(
+                anyString(),
+                anyBoolean(),
+                any(DeliverCallback.class),
+                any(CancelCallback.class)
+        )).thenAnswer(call -> {
             if (call.getArgument(1, Boolean.class)) {
                 this.replyConsumer = call.getArgument(2);
             } else {
@@ -55,9 +63,8 @@ class RabbitMessageBusTest {
             return "consumer";
         });
 
-        final SimpleEventRegistry<RabbitMessage> registry =
-                new SimpleEventRegistry<>(RabbitMessage.class);
-        registry.subscribe(TestNotification.class, message -> {
+        final SimpleEventRegistry<RabbitMessage> registry = new SimpleEventRegistry<>(RabbitMessage.class);
+        registry.subscribe(TestNotification.class, _ -> {
             notifications.incrementAndGet();
             return null;
         });
@@ -77,7 +84,7 @@ class RabbitMessageBusTest {
 
     @Test
     void notificationsAreDispatched() throws Exception {
-        mainConsumer.handle("tag", delivery(new TestNotification(), false));
+        mainConsumer.handle("tag", this.delivery(new TestNotification(), false));
         assertEquals(1, notifications.get());
         verify(channel).basicAck(1L, false);
     }
@@ -92,22 +99,28 @@ class RabbitMessageBusTest {
 
     @Test
     void onlyOneHandlerIsAllowedPerRequestClass() {
-        bus.registerRequestHandler(TestRequest.class,
-                request -> CompletableFuture.completedFuture("first"));
-        assertThrows(IllegalStateException.class,
-                () -> bus.registerRequestHandler(TestRequest.class,
-                        request -> CompletableFuture.completedFuture("second")));
+        bus.registerRequestHandler(TestRequest.class, _ -> CompletableFuture.completedFuture("first"));
+        assertThrows(
+                IllegalStateException.class,
+                () -> bus.registerRequestHandler(
+                        TestRequest.class,
+                        _ -> CompletableFuture.completedFuture("second")
+                )
+        );
     }
 
     @Test
     void handlerReturnsResponseDirectlyWithoutResponseWrapper() throws Exception {
-        bus.registerRequestHandler(TestRequest.class,
-                request -> CompletableFuture.completedFuture("ok"));
+        bus.registerRequestHandler(
+                TestRequest.class,
+                _ -> CompletableFuture.completedFuture("ok")
+        );
 
-        mainConsumer.handle("tag", delivery(new TestRequest(), true));
+        mainConsumer.handle("tag", this.delivery(new TestRequest(), true));
 
         final ArgumentCaptor<AMQP.BasicProperties> props = ArgumentCaptor.forClass(AMQP.BasicProperties.class);
         final ArgumentCaptor<byte[]> body = ArgumentCaptor.forClass(byte[].class);
+
         verify(channel).basicPublish(eq(""), eq("reply-queue"), props.capture(), body.capture());
         assertEquals("\"ok\"", new String(body.getValue(), StandardCharsets.UTF_8));
         assertNull(props.getValue().getHeaders());
@@ -116,7 +129,7 @@ class RabbitMessageBusTest {
 
     @Test
     void missingHandlerReturnsExplicitFailure() throws Exception {
-        mainConsumer.handle("tag", delivery(new TestRequest(), true));
+        mainConsumer.handle("tag", this.delivery(new TestRequest(), true));
 
         final ArgumentCaptor<AMQP.BasicProperties> props = ArgumentCaptor.forClass(AMQP.BasicProperties.class);
         verify(channel).basicPublish(eq(""), eq("reply-queue"), props.capture(), any(byte[].class));
@@ -126,29 +139,33 @@ class RabbitMessageBusTest {
 
     @Test
     void exceptionalHandlerReturnsExplicitFailure() throws Exception {
-        bus.registerRequestHandler(TestRequest.class,
-                request -> CompletableFuture.failedFuture(new IllegalArgumentException("problem")));
+        bus.registerRequestHandler(
+                TestRequest.class,
+                _ -> CompletableFuture.failedFuture(new IllegalArgumentException("problem"))
+        );
 
-        mainConsumer.handle("tag", delivery(new TestRequest(), true));
+        mainConsumer.handle("tag", this.delivery(new TestRequest(), true));
 
         final ArgumentCaptor<AMQP.BasicProperties> props = ArgumentCaptor.forClass(AMQP.BasicProperties.class);
         final ArgumentCaptor<byte[]> body = ArgumentCaptor.forClass(byte[].class);
+
         verify(channel).basicPublish(eq(""), eq("reply-queue"), props.capture(), body.capture());
         assertEquals(true, props.getValue().getHeaders().get("x-rpc-error"));
+
         assertTrue(gson.fromJson(new String(body.getValue(), StandardCharsets.UTF_8), String.class).contains("problem"));
         verify(channel).basicAck(1L, false);
     }
 
     @Test
     void invalidRequestMetadataIsRejected() throws Exception {
-        mainConsumer.handle("tag", delivery(new TestRequest(), false));
+        mainConsumer.handle("tag", this.delivery(new TestRequest(), false));
         verify(channel).basicNack(1L, false, false);
         verify(channel, never()).basicAck(1L, false);
     }
 
     @Test
     void notificationWithReplyMetadataIsRejected() throws Exception {
-        mainConsumer.handle("tag", delivery(new TestNotification(), true));
+        mainConsumer.handle("tag", this.delivery(new TestNotification(), true));
         verify(channel).basicNack(1L, false, false);
         verify(channel, never()).basicAck(1L, false);
     }
@@ -161,9 +178,16 @@ class RabbitMessageBusTest {
 
         final AMQP.BasicProperties reply = new AMQP.BasicProperties.Builder()
                 .correlationId(props.getValue().getCorrelationId())
-                .headers(Map.of("x-rpc-error", true)).build();
-        replyConsumer.handle("tag", new Delivery(new Envelope(2L, false, "", ""), reply,
-                gson.toJson("remote failed").getBytes(StandardCharsets.UTF_8)));
+                .headers(Map.of("x-rpc-error", true))
+                .build();
+        replyConsumer.handle(
+                "tag",
+                new Delivery(
+                        new Envelope(2L, false, "", ""),
+                        reply,
+                        gson.toJson("remote failed").getBytes(StandardCharsets.UTF_8)
+                )
+        );
 
         final CompletionException exception = assertThrows(CompletionException.class, response::join);
         assertInstanceOf(RemoteRequestException.class, exception.getCause());
@@ -177,9 +201,16 @@ class RabbitMessageBusTest {
         verify(channel).basicPublish(eq("events"), eq("target"), props.capture(), any(byte[].class));
 
         final AMQP.BasicProperties reply = new AMQP.BasicProperties.Builder()
-                .correlationId(props.getValue().getCorrelationId()).build();
-        replyConsumer.handle("tag", new Delivery(new Envelope(2L, false, "", ""), reply,
-                gson.toJson("done").getBytes(StandardCharsets.UTF_8)));
+                .correlationId(props.getValue().getCorrelationId())
+                .build();
+        replyConsumer.handle(
+                "tag",
+                new Delivery(
+                        new Envelope(2L, false, "", ""),
+                        reply,
+                        gson.toJson("done").getBytes(StandardCharsets.UTF_8)
+                )
+        );
         assertEquals("done", response.join());
     }
 
@@ -228,7 +259,7 @@ class RabbitMessageBusTest {
         }
 
         @Override
-        public @NotNull Type getResponseType() {
+        public Type getResponseType() {
             return String.class;
         }
     }

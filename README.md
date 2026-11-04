@@ -70,3 +70,12 @@ rabbitBus.postToServerAndWaitForResponse(new RPCEvent(), "serverName")
             System.out.println("Received response: " + response);
         });
 ```
+## RPC rules and failures
+
+- Use `post`, `postToServer`, or `postToGroup` only for fire-and-forget events that do **not** implement `RPCEvent`.
+- Use `postToServerAndWaitForResponse` for an `RPCEvent<R>`; its destination must be a single server.
+- Register exactly one `RPCEventSubscriber` for each concrete RPC event type. Register ordinary notifications with an ordinary `EventSubscriber`. Registrations with mismatched types are rejected.
+- RPC replies are still serialized as the raw successful response, using `RPCEvent#getResponseType()`.
+- When an RPC handler is missing or fails, the receiver sends a reply with `x-rpc-error: true` and a JSON string describing the error. The caller completes exceptionally with `RemoteRPCException`. Pending requests are removed on success, failure, cancellation, and timeout.
+
+**Deployment note:** The error-reply header is new. Deploy both sender and receiver with this version together so every side understands failure replies; successful responses retain their existing JSON representation. The PREvents library intentionally does not define application-specific direction rules, which belong in PRProtocol.

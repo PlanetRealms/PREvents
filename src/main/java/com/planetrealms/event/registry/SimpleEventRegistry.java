@@ -3,8 +3,6 @@ package com.planetrealms.event.registry;
 import com.planetrealms.event.EventConfig;
 import com.planetrealms.event.EventSubscriber;
 import com.planetrealms.event.EventSubscription;
-import com.planetrealms.event.impl.rabbitmq.rpc.RPCEvent;
-import com.planetrealms.event.impl.rabbitmq.rpc.RPCEventSubscriber;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,16 +44,6 @@ public class SimpleEventRegistry<E> implements EventRegistry<E> {
             final @NotNull Class<T> event,
             final @NotNull EventConfig config,
             final @NotNull EventSubscriber<? super T, ?> subscriber) {
-
-        // RPC requests must have an RPC handler; normal event subscribers cannot produce a reply.
-        final boolean isRpcEvent = RPCEvent.class.isAssignableFrom(event);
-        final boolean isRpcSubscriber = subscriber instanceof RPCEventSubscriber<?>;
-        if (isRpcEvent != isRpcSubscriber) {
-            throw new IllegalArgumentException(
-                    "Subscriber type does not match event type " + event.getName()
-                            + ": RPC events require RPCEventSubscriber and other events require EventSubscriber"
-            );
-        }
 
         final SimpleEventSubscription<T> subscription =
                 new SimpleEventSubscription<>(event, config, subscriber, this::dispose);

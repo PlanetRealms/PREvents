@@ -74,7 +74,7 @@ This version intentionally removes the old distributed naming and redundant resp
 | `getOriginServerId` | `getOriginInstanceId` |
 | `getEventId` | `getMessageType` |
 
-Wire metadata uses `x-message-type` (formerly `x-event-type`) and keeps the `x-source-instance` and `x-rpc-error` headers. **This is not wire-compatible with the previous version.** Do not deploy independently: migrate PRProtocol, PRToolkit, PRSkyblock and PRProxy together.
+Wire metadata uses `x-message-type` (formerly `x-event-type`) and keeps the `x-source-instance` and `x-rpc-error` headers.
 
 ## Tests
 

@@ -1,6 +1,8 @@
 package com.planetrealms.event.impl.rabbitmq;
 
 import com.google.gson.Gson;
+import com.planetrealms.event.EventSubscription;
+import com.planetrealms.event.bus.EventBus;
 import com.planetrealms.event.bus.SimpleEventBus;
 import com.planetrealms.event.impl.rabbitmq.rpc.RPCEvent;
 import com.planetrealms.event.impl.rabbitmq.rpc.RPCEventSubscriber;
@@ -55,7 +57,13 @@ class RabbitEventBusTest {
 
         this.registry = new SimpleEventRegistry<>(RabbitEvent.class);
         this.bus = new RabbitEventBus<>("events", gson, channel, "receiver",
-                new SimpleEventBus<>(registry, (eventBus, subscription, event, error) -> fail(error)),
+                new SimpleEventBus<>(registry, new EventBus.EventExceptionHandler() {
+                    @Override
+                    public <T> void eventExceptionCaught(EventBus<? super T> eventBus,
+                            EventSubscription<? super T, ?> subscription, T event, Throwable error) {
+                        fail(error);
+                    }
+                }),
                 registry);
         this.bus.startListening("receiver.events");
     }

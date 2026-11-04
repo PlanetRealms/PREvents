@@ -1,72 +1,83 @@
-# PREvents
+# PRCommunication
 
-PREvents is a Java event system for both normal in-process events and RabbitMQ-based distributed events.
+A generic Java event library with **two distinct responsibilities**:
 
-It gives you:
+- `EventBus`, `SimpleEventBus` and `EventRegistry`: in-process events and subscriptions.
+- `RabbitMessageBus`: RabbitMQ notifications and point-to-point requests.
 
-- a simple local event bus
-- an event registry for subscriptions
-- a RabbitMQ event bus for cross-server messaging
-- RPC support for request/response messaging over RabbitMQ
+The transport layer does **not** know which instance is a proxy or backend. Restrict communication direction and allowed message subclasses in the consuming protocol (e.g. PRProtocol).
 
-## Modules
+## Distributed API
 
-The main parts of PREvents are:
+| Purpose | Type / method |
+|---|---|
+| Base wire type | `RabbitMessage` |
+| Request with a response of type `R` | `RPCRequest<R>` |
+| Async request handler | `RPCRequestHandler<Q, R>` |
+| Notification to one instance | `RabbitMessageBus.send(message, instanceId)` |
+| Notification to all instances | `RabbitMessageBus.broadcast(message)` |
+| Notification to a group | `RabbitMessageBus.sendToGroup(message, groupName)` |
+| Request to one instance | `RabbitMessageBus.request(request, instanceId)` |
 
-- `EventBus` / `SimpleEventBus` for normal application events
-- `EventRegistry` / `SimpleEventRegistry` for managing subscriptions
-- `RabbitEventBus` for distributed RabbitMQ events
-- `RabbitManager` for RabbitMQ connection handling
-- `RPCEvent`, `RPCResponse`, and `RPCEventSubscriber` for request/response messaging
-
-## Local event bus example
-
-Use `SimpleEventBus` when you just want to send events inside one application.
+### Sending
 
 ```java
-EventRegistry<Event> eventRegistry = new SimpleEventRegistry<>(Event.class);
+RabbitMessageBus<RabbitMessage> bus = new RabbitMessageBus<>(
+        RabbitMessage.class, "exchange", gson, channel, instanceId, localEventBus
+);
+bus.startListening(queueName);
 
-EventBus<Event> bus = new SimpleEventBus<>(eventRegistry, new EventBus.EventExceptionHandler() {
-    @Override
-    public <E> void eventExceptionCaught(
-            @NotNull EventBus<? super E> bus,
-            @NotNull EventSubscription<? super E, ?> subscription,
-            @NotNull E event,
-            @NotNull Throwable throwable
-    ) {
-        System.out.println("Exception caught in event bus: " + throwable.getMessage());
-    }
-});
-
-bus.post(new Event());
+bus.broadcast(new ServerStartedNotification(...));
+bus.send(new PlanetUpdatedNotification(...), targetInstance);
+bus.request(new LoadPlanetRequest(...), targetInstance)
+        .thenAccept(loaded -> System.out.println("Loaded: " + loaded));
 ```
 
-## RabbitMQ event bus example
+The concrete example message classes above are application-owned.
 
-Use `RabbitEventBus` when you want to send events between services or servers.
+### Handling
+
+Ordinary notifications are dispatched through the supplied local `EventBus` and its `EventRegistry`. RPC requests are registered on the message bus itself:
 
 ```java
-EventRegistry<RabbitEvent> eventRegistry = new SimpleEventRegistry<>(RabbitEvent.class);
-RabbitManager rabbitManager = new RabbitManager(/* connection config */);
-RabbitEventBus<RabbitEvent> rabbitBus = new RabbitEventBus<RabbitEvent>(/* details */);
-
-eventRegistry.subscribe(RabbitEvent.class, event -> {
-    System.out.println("Received RabbitEvent: " + event);
-    return null;
-});
-
-rabbitBus.post(new RabbitEvent());
-rabbitBus.postToGroup(new RabbitEvent(), "groupName");
-rabbitBus.postToServer(new RabbitEvent(), "serverName");
+bus.registerRequestHandler(LoadPlanetRequest.class, request ->
+        loadPlanetAsync(request.getPlanetId()) // CompletionStage<Boolean>
+);
 ```
 
-## RPC example
+Handlers return `CompletionStage<R>` directly. There is no `RPCResponse` wrapper, no `RPCEventSubscription` and no RPC event subscriber interface. One exact handler is allowed per request class on each bus.
 
-PREvents also supports request/response style messaging over RabbitMQ.
+### Rules
 
-```java
-rabbitBus.postToServerAndWaitForResponse(new RPCEvent(), "serverName")
-        .thenAccept(response -> {
-            System.out.println("Received response: " + response);
-        });
+- Requests cannot be published using `broadcast`, `send` or `sendToGroup`.
+- Request methods require exactly one destination instance and a positive timeout.
+- Incoming request wire metadata must agree with `RPCRequest`.
+- Unknown request types and failing handlers return an explicit `x-rpc-error: true` reply with a JSON error string; the caller receives `RemoteRequestException`.
+- Successful replies are serialized directly as JSON according to the request's `getResponseType()`.
+- Pending futures are removed on completion, cancellation, failure or timeout. Sending and acknowledgements synchronize on the RabbitMQ channel.
+
+## Breaking API migration
+
+This version intentionally removes the old distributed naming and redundant response-wrapper abstractions:
+
+| Removed | Replacement |
+|---|---|
+| `RabbitEvent` | `RabbitMessage` |
+| `RabbitEventBus` | `RabbitMessageBus` |
+| `RPCEvent<R>` | `RPCRequest<R>` |
+| `RPCEventSubscriber` | `RPCRequestHandler<Q,R>` |
+| `RPCResponse` | Return `CompletionStage<R>` directly |
+| `RPCEventSubscription` | `RabbitMessageBus.registerRequestHandler(...)` |
+| `RemoteRPCException` | `RemoteRequestException` |
+| `post/postToServer/postToGroup` | `broadcast/send/sendToGroup` |
+| `postToServerAndWaitForResponse` | `request` |
+| `getOriginServerId` | `getOriginInstanceId` |
+| `getEventId` | `getMessageType` |
+
+Wire metadata uses `x-message-type` (formerly `x-event-type`) and keeps the `x-source-instance` and `x-rpc-error` headers. **This is not wire-compatible with the previous version.** Do not deploy independently: migrate PRProtocol, PRToolkit, PRSkyblock and PRProxy together.
+
+## Tests
+
+```bash
+./gradlew test
 ```

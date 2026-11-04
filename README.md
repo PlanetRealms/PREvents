@@ -1,4 +1,4 @@
-# PREvents
+# PRCommunication
 
 A generic Java event library with **two distinct responsibilities**:
 

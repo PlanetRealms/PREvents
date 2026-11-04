@@ -8,12 +8,14 @@ import com.planetrealms.event.EventSubscription;
 import com.planetrealms.event.bus.EventBus;
 import com.planetrealms.event.impl.rabbitmq.rpc.RPCEvent;
 import com.planetrealms.event.impl.rabbitmq.rpc.RPCEventSubscriber;
+import com.planetrealms.event.impl.rabbitmq.rpc.RemoteRPCException;
 import com.planetrealms.event.registry.EventRegistry;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -31,6 +33,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     public static final String BROADCAST_KEY = "broadcast";
     private static final String REPLY_TO = "amq.rabbitmq.reply-to";
+    private static final String RPC_ERROR_HEADER = "x-rpc-error";
 
     private final String exchangeName;
     private final Gson gson;
@@ -106,17 +109,26 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     @Override
     public void post(final @NotNull E event) {
+        requireNotification(event);
         this.publishEvent(event, BROADCAST_KEY, this.buildHeaders(event));
     }
 
     public void postToServer(final @NotNull E event, final @NotNull String targetInstance) {
+        requireNotification(event);
         final Map<String, Object> headers = this.buildHeaders(event);
         headers.put("x-target-instance", targetInstance);
         this.publishEvent(event, targetInstance, headers);
     }
 
     public void postToGroup(final @NotNull E event, final @NotNull String groupName) {
+        requireNotification(event);
         this.publishEvent(event, groupName, this.buildHeaders(event));
+    }
+
+    private static void requireNotification(final @NotNull RabbitEvent event) {
+        if (event instanceof RPCEvent<?>) {
+            throw new IllegalArgumentException("RPC events must be sent with postToServerAndWaitForResponse");
+        }
     }
 
 
@@ -158,28 +170,36 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull String targetInstance,
             final int timeoutMillis
     ) {
+        if (timeoutMillis <= 0) {
+            throw new IllegalArgumentException("timeoutMillis must be positive");
+        }
+
         final String correlationId = UUID.randomUUID().toString();
         final CompletableFuture<R> future = new CompletableFuture<>();
+        final PendingRPC<R> pending = new PendingRPC<>(future, Objects.requireNonNull(event.getResponseType()));
 
-        this.pendingRequests.put(correlationId, new PendingRPC<>(future, event.getResponseType()));
+        this.pendingRequests.put(correlationId, pending);
+        // Clean up on response, timeout, cancellation or publish failure.
+        future.whenComplete((response, error) -> this.pendingRequests.remove(correlationId, pending));
 
         final Map<String, Object> headers = this.buildHeaders(event);
         headers.put("x-target-instance", targetInstance);
 
         try {
-            this.channel.basicPublish(
-                    this.exchangeName,
-                    targetInstance,
-                    new AMQP.BasicProperties.Builder()
-                            .contentType("application/json")
-                            .headers(headers)
-                            .replyTo(REPLY_TO)
-                            .correlationId(correlationId)
-                            .build(),
-                    this.gson.toJson(event, event.getClass()).getBytes(StandardCharsets.UTF_8)
-            );
-        } catch (IOException e) {
-            this.pendingRequests.remove(correlationId);
+            synchronized (this.channel) {
+                this.channel.basicPublish(
+                        this.exchangeName,
+                        targetInstance,
+                        new AMQP.BasicProperties.Builder()
+                                .contentType("application/json")
+                                .headers(headers)
+                                .replyTo(REPLY_TO)
+                                .correlationId(correlationId)
+                                .build(),
+                        this.gson.toJson(event, event.getClass()).getBytes(StandardCharsets.UTF_8)
+                );
+            }
+        } catch (Exception e) {
             future.completeExceptionally(e);
         }
 
@@ -198,8 +218,13 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             if (pending != null) {
                 try {
                     final String json = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                    final Object response = this.gson.fromJson(json, pending.responseClass);
-                    pending.complete(response);
+                    final Map<String, Object> replyHeaders = delivery.getProperties().getHeaders();
+                    if (replyHeaders != null && Boolean.TRUE.equals(replyHeaders.get(RPC_ERROR_HEADER))) {
+                        pending.completeExceptionally(new RemoteRPCException(this.gson.fromJson(json, String.class)));
+                    } else {
+                        final Object response = this.gson.fromJson(json, pending.responseClass);
+                        pending.complete(response);
+                    }
                 } catch (Exception e) {
                     pending.completeExceptionally(e);
                 }
@@ -268,17 +293,19 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             return;
         }
 
-        // Check if this is an RPC request that needs a response
+        // Request/notification behavior must match the wire metadata.
         final String replyTo = delivery.getProperties().getReplyTo();
         final String correlationId = delivery.getProperties().getCorrelationId();
-        final boolean isRpcRequest = replyTo != null && correlationId != null;
+        final boolean isRpcEvent = event instanceof RPCEvent<?>;
+        final boolean hasReplyTo = replyTo != null && !replyTo.isBlank();
+        final boolean hasCorrelationId = correlationId != null && !correlationId.isBlank();
 
-        if (isRpcRequest) {
-            // For RPC: post to local bus, get result, send response back
-            // You can implement this via a dedicated RPC handler interface:
+        if (isRpcEvent && hasReplyTo && hasCorrelationId) {
             this.handleRpcRequest(event, replyTo, correlationId, deliveryTag);
+        } else if (isRpcEvent || hasReplyTo || hasCorrelationId) {
+            System.err.println("RPC metadata does not match event type: " + eventType);
+            this.safeNack(deliveryTag);
         } else {
-            // Fire-and-forget: dispatch to local event bus
             if (this.localEventBus != null) {
                 this.localEventBus.post(event);
             }
@@ -293,33 +320,77 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull String correlationId,
             final long deliveryTag
     ) {
-        final Class<? extends E> eventType = (Class<? extends E>) event.getClass();
-        final List<EventSubscription<? super E, ?>> subscriptions = (List<EventSubscription<? super E, ?>>)
-                ((EventRegistry) this.eventRegistry).subscriptions(eventType);
-        if (subscriptions.isEmpty()) {
-            this.safeNack(deliveryTag);
+        if (this.eventRegistry == null) {
+            this.replyWithFailure(new IllegalStateException("No event registry available"), replyTo, correlationId, deliveryTag);
             return;
         }
 
-        final EventSubscription<E, RPCEventSubscriber<? super E>> subscription = (EventSubscription<E, RPCEventSubscriber<? super E>>) subscriptions.getFirst();
+        final Class<? extends E> eventType = (Class<? extends E>) event.getClass();
+        final List<EventSubscription<? super E, ?>> subscriptions = (List<EventSubscription<? super E, ?>>)
+                ((EventRegistry) this.eventRegistry).subscriptions(eventType);
+
+        if (subscriptions.size() != 1 || !(subscriptions.getFirst().subscriber() instanceof RPCEventSubscriber<?>)) {
+            this.replyWithFailure(
+                    new IllegalStateException("Expected exactly one RPC subscriber for " + eventType.getName()
+                            + ", found " + subscriptions.size()),
+                    replyTo, correlationId, deliveryTag
+            );
+            return;
+        }
+
         try {
-            subscription.subscriber().onEvent(event)
-                    .thenAccept(result -> {
-                        if (result == null) {
-                            System.err.println("RPC handler returned null for event type: " + eventType.getName());
-                            return;
-                        }
-                        this.sendRpcResponse(result.getResponse(), replyTo, correlationId);
-                        this.safeAck(deliveryTag);
-                    })
-                    .exceptionally(ex -> {
-                        System.err.println("Failed to handle rpc request: " + correlationId);
-                        ex.printStackTrace();
-                        this.safeNack(deliveryTag);
-                        return null;
-                    });
+            final RPCEventSubscriber<RPCEvent<?>> subscriber =
+                    (RPCEventSubscriber<RPCEvent<?>>) subscriptions.getFirst().subscriber();
+            final CompletableFuture<RPCResponse<?>> responseFuture = subscriber.onEvent((RPCEvent<?>) event);
+            if (responseFuture == null) {
+                throw new IllegalStateException("RPC subscriber returned a null future for " + eventType.getName());
+            }
+
+            responseFuture.whenComplete((response, error) -> {
+                if (error != null) {
+                    this.replyWithFailure(error, replyTo, correlationId, deliveryTag);
+                    return;
+                }
+                if (response == null || !eventType.equals(response.getEventType())) {
+                    this.replyWithFailure(
+                            new IllegalStateException("Invalid RPC response for " + eventType.getName()),
+                            replyTo, correlationId, deliveryTag
+                    );
+                    return;
+                }
+
+                try {
+                    this.sendRpcResponse(response.getResponse(), replyTo, correlationId);
+                    this.safeAck(deliveryTag);
+                } catch (Throwable e) {
+                    System.err.println("Failed to send RPC response for " + eventType.getName());
+                    e.printStackTrace();
+                    this.safeNack(deliveryTag);
+                }
+            });
         } catch (Throwable e) {
-            System.err.println("Failed to handle RPC request for event type: " + eventType.getName());
+            this.replyWithFailure(e, replyTo, correlationId, deliveryTag);
+        }
+    }
+
+    private void replyWithFailure(
+            final @NotNull Throwable cause,
+            final @NotNull String replyTo,
+            final @NotNull String correlationId,
+            final long deliveryTag
+    ) {
+        final Throwable error = cause instanceof CompletionException && cause.getCause() != null
+                ? cause.getCause() : cause;
+        System.err.println("RPC request failed: " + correlationId);
+        error.printStackTrace();
+        try {
+            final String message = error.getClass().getSimpleName()
+                    + (error.getMessage() == null ? "" : ": " + error.getMessage());
+            this.publishRpcReply(this.gson.toJson(message), replyTo, correlationId,
+                    Map.of(RPC_ERROR_HEADER, true));
+            this.safeAck(deliveryTag);
+        } catch (Throwable e) {
+            System.err.println("Failed to send RPC error response: " + correlationId);
             e.printStackTrace();
             this.safeNack(deliveryTag);
         }
@@ -330,19 +401,32 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
             final @NotNull String replyTo,
             final @NotNull String correlationId
     ) {
+        this.publishRpcReply(this.gson.toJson(result), replyTo, correlationId, Map.of());
+    }
+
+    private void publishRpcReply(
+            final @NotNull String json,
+            final @NotNull String replyTo,
+            final @NotNull String correlationId,
+            final @NotNull Map<String, Object> headers
+    ) {
+        final AMQP.BasicProperties.Builder properties = new AMQP.BasicProperties.Builder()
+                .correlationId(correlationId)
+                .contentType("application/json");
+        if (!headers.isEmpty()) {
+            properties.headers(headers);
+        }
         try {
-            final String json = this.gson.toJson(result);
-            this.channel.basicPublish(
-                    "",
-                    replyTo,
-                    new AMQP.BasicProperties.Builder()
-                            .correlationId(correlationId)
-                            .build(),
-                    json.getBytes(StandardCharsets.UTF_8)
-            );
+            synchronized (this.channel) {
+                this.channel.basicPublish(
+                        "",
+                        replyTo,
+                        properties.build(),
+                        json.getBytes(StandardCharsets.UTF_8)
+                );
+            }
         } catch (IOException e) {
-            System.err.println("Failed to send RPC response");
-            e.printStackTrace();
+            throw new UncheckedIOException("Failed to publish RPC reply", e);
         }
     }
 
@@ -353,15 +437,17 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
     ) {
         try {
             final String json = this.gson.toJson(event, event.getClass());
-            this.channel.basicPublish(
-                    this.exchangeName,
-                    routingKey,
-                    new AMQP.BasicProperties.Builder()
-                            .contentType("application/json")
-                            .headers(headers)
-                            .build(),
-                    json.getBytes(StandardCharsets.UTF_8)
-            );
+            synchronized (this.channel) {
+                this.channel.basicPublish(
+                        this.exchangeName,
+                        routingKey,
+                        new AMQP.BasicProperties.Builder()
+                                .contentType("application/json")
+                                .headers(headers)
+                                .build(),
+                        json.getBytes(StandardCharsets.UTF_8)
+                );
+            }
         } catch (IOException e) {
             throw new RuntimeException("Failed to publish event", e);
         }
@@ -376,7 +462,9 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     private void safeAck(final long deliveryTag) {
         try {
-            if (this.channel.isOpen()) this.channel.basicAck(deliveryTag, false);
+            synchronized (this.channel) {
+                if (this.channel.isOpen()) this.channel.basicAck(deliveryTag, false);
+            }
         } catch (IOException e) {
             System.err.println("Failed to ACK message " + deliveryTag);
             e.printStackTrace();
@@ -385,7 +473,9 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     private void safeNack(final long deliveryTag) {
         try {
-            if (this.channel.isOpen()) this.channel.basicNack(deliveryTag, false, false);
+            synchronized (this.channel) {
+                if (this.channel.isOpen()) this.channel.basicNack(deliveryTag, false, false);
+            }
         } catch (IOException e) {
             System.err.println("Failed to NACK message " + deliveryTag);
             e.printStackTrace();

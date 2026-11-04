@@ -134,7 +134,7 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
 
     /**
      * Posts an event to a specific server and waits for a typed response.
-     * Uses a default timeout of 15 seconds.
+     * Uses a default timeout of 10 seconds.
      * Requires {@link #startListening(String)} to have been called so the
      * reply consumer is active.
      *
@@ -178,12 +178,12 @@ public class RabbitEventBus<E extends RabbitEvent> implements EventBus<E> {
         final CompletableFuture<R> future = new CompletableFuture<>();
         final PendingRPC<R> pending = new PendingRPC<>(future, Objects.requireNonNull(event.getResponseType()));
 
+        final Map<String, Object> headers = this.buildHeaders(event);
+        headers.put("x-target-instance", targetInstance);
+
         this.pendingRequests.put(correlationId, pending);
         // Clean up on response, timeout, cancellation or publish failure.
         future.whenComplete((response, error) -> this.pendingRequests.remove(correlationId, pending));
-
-        final Map<String, Object> headers = this.buildHeaders(event);
-        headers.put("x-target-instance", targetInstance);
 
         try {
             synchronized (this.channel) {

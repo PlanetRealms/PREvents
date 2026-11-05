@@ -13,6 +13,7 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.DeliverCallback;
 import com.rabbitmq.client.Delivery;
 import com.rabbitmq.client.Envelope;
+import com.rabbitmq.client.LongString;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.UnknownNullability;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +87,31 @@ class RabbitMessageBusTest {
     void notificationsAreDispatched() throws Exception {
         mainConsumer.handle("tag", this.delivery(new TestNotification(), false));
         assertEquals(1, notifications.get());
+        verify(channel).basicAck(1L, false);
+    }
+
+    @Test
+    void notificationsAreDispatchedWithAmqpLongStringHeaders() throws Exception {
+        mainConsumer.handle("tag", this.delivery(new TestNotification(), false, true));
+        assertEquals(1, notifications.get());
+        verify(channel).basicAck(1L, false);
+    }
+
+    @Test
+    void requestsAreDispatchedWithAmqpLongStringHeaders() throws Exception {
+        bus.registerRequestHandler(
+                TestRequest.class,
+                _ -> CompletableFuture.completedFuture("ok")
+        );
+
+        mainConsumer.handle("tag", this.delivery(new TestRequest(), true, true));
+
+        verify(channel).basicPublish(
+                eq(""),
+                eq("reply-queue"),
+                any(AMQP.BasicProperties.class),
+                any(byte[].class)
+        );
         verify(channel).basicAck(1L, false);
     }
 
@@ -230,10 +256,24 @@ class RabbitMessageBusTest {
     }
 
     private Delivery delivery(final RabbitMessage message, final boolean requestMetadata) {
+        return this.delivery(message, requestMetadata, false);
+    }
+
+    private Delivery delivery(
+            final RabbitMessage message,
+            final boolean requestMetadata,
+            final boolean amqpLongStringHeaders
+    ) {
+        final Object messageType = amqpLongStringHeaders
+                ? longString(message.getMessageType())
+                : message.getMessageType();
+        final Object sourceInstance = amqpLongStringHeaders
+                ? longString("remote")
+                : "remote";
         final AMQP.BasicProperties.Builder props = new AMQP.BasicProperties.Builder()
                 .headers(Map.of(
-                        "x-message-type", message.getMessageType(),
-                        "x-source-instance", "remote"
+                        "x-message-type", messageType,
+                        "x-source-instance", sourceInstance
                 ));
         if (requestMetadata) {
             props.replyTo("reply-queue").correlationId("correlation-123");
@@ -243,6 +283,12 @@ class RabbitMessageBusTest {
                 props.build(),
                 gson.toJson(message, message.getClass()).getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    private static LongString longString(final String value) {
+        final LongString header = mock(LongString.class);
+        when(header.getBytes()).thenReturn(value.getBytes(StandardCharsets.UTF_8));
+        return header;
     }
 
     public static final class TestNotification implements RabbitMessage {

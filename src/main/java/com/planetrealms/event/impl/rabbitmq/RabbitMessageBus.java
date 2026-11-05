@@ -8,6 +8,7 @@ import com.planetrealms.event.impl.rabbitmq.rpc.RemoteRequestException;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Delivery;
+import com.rabbitmq.client.LongString;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -218,13 +219,14 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
             this.nack(deliveryTag);
             return;
         }
-        if (this.instanceId.equals(String.valueOf(headers.get("x-source-instance")))) {
+        if (this.instanceId.equals(readStringHeader(headers.get("x-source-instance")))) {
             this.ack(deliveryTag);
             return;
         }
 
-        final Object messageId = headers.get("x-message-type");
-        if (!(messageId instanceof String id) || id.isBlank()) {
+        final String id = readStringHeader(headers.get("x-message-type"));
+        if (id == null || id.isBlank()) {
+            System.err.println("Missing or invalid RabbitMQ x-message-type header");
             this.nack(deliveryTag);
             return;
         }
@@ -376,6 +378,19 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
         if (message instanceof RPCRequest<?>) {
             throw new IllegalArgumentException("Requests must use request(), not notification methods");
         }
+    }
+
+    /**
+     * AMQP string table values are delivered by RabbitMQ's Java client as LongString,
+     * even when the publisher originally supplied a Java String. Both representations
+     * are supported so the wire format survives a broker round trip.
+     */
+    private static @Nullable String readStringHeader(final @Nullable Object value) {
+        if (value instanceof String text) 
+            return text;
+        if (value instanceof LongString text) 
+            return new String(text.getBytes(), StandardCharsets.UTF_8);
+        return null;
     }
 
     private Map<String, Object> headers(final RabbitMessage message, final @Nullable String targetInstance) {

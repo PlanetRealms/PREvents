@@ -386,12 +386,10 @@ public final class RabbitMessageBus<E extends RabbitMessage> {
      * are supported so the wire format survives a broker round trip.
      */
     private static @Nullable String readStringHeader(final @Nullable Object value) {
-        if (value instanceof String text) {
+        if (value instanceof String text) 
             return text;
-        }
-        if (value instanceof LongString text) {
+        if (value instanceof LongString text) 
             return new String(text.getBytes(), StandardCharsets.UTF_8);
-        }
         return null;
     }
 
